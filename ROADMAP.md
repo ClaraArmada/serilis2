@@ -40,8 +40,6 @@ Legend: 🟢 small · 🟡 medium · 🔴 large / research
 - 🟢 **Minimum land fraction.** Some seeds come out ~7% land; optionally reroll plate types until land is in range.
 - 🟢 **Plate count scaling with world size.** Plate/region spacing are fixed in blocks; tiny worlds get few plates and
   huge worlds a great many.
-- 🟡 **Biomes from the climate model.** Temperature + humidity (+ altitude) → biome, replacing the vanilla multi-noise
-  biome source, whose climate doesn't match the terrain.
 
 ### Climate
 - 🟡 **Dynamic wind.** Wind is static per 128-block cell; add slow variation over time (gusts, weather fronts).
