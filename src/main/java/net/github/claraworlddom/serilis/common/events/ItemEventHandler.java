@@ -4,22 +4,25 @@ import net.github.claraworlddom.serilis.Serilis;
 import net.github.claraworlddom.serilis.common.ModSounds;
 import net.github.claraworlddom.serilis.common.items.SerilisItems;
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.ItemLike;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
-import java.util.Random;
+import org.jspecify.annotations.Nullable;
 
-@EventBusSubscriber(modid = Serilis.MODID, bus = EventBusSubscriber.Bus.GAME)
+import java.util.List;
+import java.util.function.Supplier;
+
+@EventBusSubscriber(modid = Serilis.MODID)
 public final class ItemEventHandler {
 
     @SubscribeEvent
@@ -27,7 +30,7 @@ public final class ItemEventHandler {
         ItemStack itemstack = event.getItemStack();
         Item item = itemstack.getItem();
 
-        if (item == Items.RAW_COPPER || item == Items.RAW_COPPER_BLOCK || item == Items.COPPER_BLOCK) {
+        if (item == Items.RAW_COPPER || item == Items.RAW_COPPER_BLOCK || item == Items.COPPER_BLOCK.weathering().unaffected()) {
             event.getToolTip().add(Component.translatable("item.serilis.atomicsymbol.copper"));
         } else if (item == Items.RAW_IRON || item == Items.RAW_IRON_BLOCK || item == Items.IRON_BLOCK) {
             event.getToolTip().add(Component.translatable("item.serilis.atomicsymbol.iron"));
@@ -38,8 +41,6 @@ public final class ItemEventHandler {
     }
 
     //////////////////////////////////////
-
-    private static final Random random = new Random();
 
     @SubscribeEvent
     public static void onBlockClicked(PlayerInteractEvent.RightClickBlock event) {
@@ -66,79 +67,46 @@ public final class ItemEventHandler {
 
     //////////////////////////////////////
 
+    // KNAPPING: right click while holding `consumed` in one hand and `tool` in the other
+    private record KnappingRecipe(Supplier<? extends Item> consumed, Supplier<? extends Item> tool, List<Supplier<ItemStack>> results) {
+        @Nullable InteractionHand consumedHand(Player player) {
+            if (player.getMainHandItem().is(consumed.get()) && player.getOffhandItem().is(tool.get())) return InteractionHand.MAIN_HAND;
+            if (player.getOffhandItem().is(consumed.get()) && player.getMainHandItem().is(tool.get())) return InteractionHand.OFF_HAND;
+            return null;
+        }
+    }
+
+    private static final List<KnappingRecipe> KNAPPING = List.of(
+            // sharpen bone
+            new KnappingRecipe(() -> Items.BONE, SerilisItems.LIMESTONE_ROCK,
+                    List.of(() -> new ItemStack(SerilisItems.SHARP_BONE.get()))),
+            // flint knapping
+            new KnappingRecipe(SerilisItems.LIMESTONE_FLINT_ROCK, SerilisItems.LIMESTONE_ROCK,
+                    List.of(() -> new ItemStack(SerilisItems.FLINT_FLAKE.get()), () -> new ItemStack(Items.FLINT))),
+            new KnappingRecipe(() -> Items.FLINT, SerilisItems.LIMESTONE_ROCK,
+                    List.of(() -> new ItemStack(SerilisItems.FLINT_FLAKE.get(), 2), () -> new ItemStack(SerilisItems.FLINT_CORE.get())))
+    );
+
     @SubscribeEvent
     public static void onRightClick(PlayerInteractEvent.RightClickItem event) {
-        if (event.getLevel().isClientSide()) return;
+        // fired once per hand; recipes check both hands themselves, so only react once per click
+        if (event.getHand() != InteractionHand.MAIN_HAND) return;
 
         Player player = event.getEntity();
-        ItemStack mainHandStack = player.getMainHandItem();
-        ItemStack offHandStack = player.getOffhandItem();
-        Item mainHandItem = mainHandStack.getItem();
-        Item offHandItem = offHandStack.getItem();
+        for (KnappingRecipe recipe : KNAPPING) {
+            InteractionHand hand = recipe.consumedHand(player);
+            if (hand == null) continue;
 
-        boolean mainHandBoneOffHandRock = mainHandItem == Items.BONE && offHandItem == SerilisItems.LIMESTONE_ROCK.get();
-        boolean offHandBoneMainHandRock = offHandItem == Items.BONE && mainHandItem == SerilisItems.LIMESTONE_ROCK.get();
-        boolean mainHandFlintRockOffHandRock = mainHandItem == SerilisItems.LIMESTONE_FLINT_ROCK.get() && offHandItem == SerilisItems.LIMESTONE_ROCK.get();
-        boolean offHandFlintRockMainHandRock = offHandItem == SerilisItems.LIMESTONE_FLINT_ROCK.get() && mainHandItem == SerilisItems.LIMESTONE_ROCK.get();
-        boolean mainHandFlintOffHandRock = mainHandItem == Items.FLINT && offHandItem == SerilisItems.LIMESTONE_ROCK.get();
-        boolean offHandFlintMainHandRock = offHandItem == Items.FLINT && mainHandItem == SerilisItems.LIMESTONE_ROCK.get();
-
-        // SHARPEN BONE
-
-        if (mainHandBoneOffHandRock || offHandBoneMainHandRock) {
-            player.getInventory().add(new ItemStack(SerilisItems.SHARP_BONE.get()));
-
-            if (mainHandBoneOffHandRock) {
-                mainHandStack.shrink(1);
-                if (mainHandStack.isEmpty()) {
-                    player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-                }
-            } else {
-                offHandStack.shrink(1);
-                if (offHandStack.isEmpty()) {
-                    player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
-                }
+            if (!event.getLevel().isClientSide()) {
+                player.getItemInHand(hand).shrink(1);
+                // drops the result at the player's feet when the inventory is full
+                recipe.results().forEach(result -> player.getInventory().placeItemBackInInventory(result.get(), Prediction.SERVER_ONLY));
+                event.getLevel().playSound(null, player.blockPosition(), ModSounds.ROCKS_HITTING.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
             }
-
-            // Play the sound effect
-            event.getLevel().playSound(null, player.blockPosition(), ModSounds.ROCKS_HITTING.get(), SoundSource.PLAYERS, 1.0f, 1.0f);
-        }
-
-        //FLINT KNAPPING
-
-        if (mainHandFlintRockOffHandRock || offHandFlintRockMainHandRock) {
-            player.getInventory().add(new ItemStack((ItemLike)SerilisItems.FLINT_FLAKE.get(), 1));
-            player.getInventory().add(new ItemStack(Items.FLINT));
-            if (mainHandFlintRockOffHandRock) {
-                mainHandStack.shrink(1);
-                if (mainHandStack.isEmpty()) {
-                    player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-                }
-            } else {
-                offHandStack.shrink(1);
-                if (offHandStack.isEmpty()) {
-                    player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
-                }
-            }
-
-            event.getLevel().playSound(null, player.blockPosition(), (SoundEvent)ModSounds.ROCKS_HITTING.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
-        }
-        if (mainHandFlintOffHandRock || offHandFlintMainHandRock) {
-            player.getInventory().add(new ItemStack(SerilisItems.FLINT_FLAKE.get(), 2));
-            player.getInventory().add(new ItemStack(SerilisItems.FLINT_CORE.get()));
-            if (mainHandFlintOffHandRock) {
-                mainHandStack.shrink(1);
-                if (mainHandStack.isEmpty()) {
-                    player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-                }
-            } else {
-                offHandStack.shrink(1);
-                if (offHandStack.isEmpty()) {
-                    player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
-                }
-            }
-
-            event.getLevel().playSound(null, player.blockPosition(), (SoundEvent)ModSounds.ROCKS_HITTING.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+            // stop the held item's own use action (e.g. throwing) and swing the arm
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            return;
         }
     }
 }

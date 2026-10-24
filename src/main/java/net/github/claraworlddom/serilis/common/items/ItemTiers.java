@@ -1,56 +1,20 @@
 package net.github.claraworlddom.serilis.common.items;
 
+import net.github.claraworlddom.serilis.Serilis;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
-import net.minecraft.util.LazyLoadedValue;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.item.Tier;
-import net.minecraft.world.item.crafting.Ingredient;
-import net.minecraft.world.level.block.Block;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ToolMaterial;
 
-import java.util.function.Supplier;
+public final class ItemTiers {
+    // items that can repair bone tools, see data/serilis/tags/item/bone_tool_materials.json
+    public static final TagKey<Item> BONE_TOOL_MATERIALS = TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(Serilis.MODID, "bone_tool_materials"));
 
-public enum ItemTiers implements Tier {
-    BONE(BlockTags.INCORRECT_FOR_WOODEN_TOOL, 12, 3.5F, 0.0F, 0, () -> Ingredient.of(Items.BONE));
+    // enchantment value must be positive; bone tools strip the enchantable component again to stay unenchantable
+    public static final ToolMaterial BONE = new ToolMaterial(BlockTags.INCORRECT_FOR_WOODEN_TOOL, 12, 3.5F, 0.0F, 1, BONE_TOOL_MATERIALS);
 
-    private final TagKey<Block> incorrectBlocksForDrops;
-    private final int uses;
-    private final float speed;
-    private final float damage;
-    private final int enchantmentValue;
-    private final LazyLoadedValue<Ingredient> repairIngredient;
-
-    private ItemTiers(TagKey<Block> incorrectblockfordrops, int uses, float speed, float damagebonus, int enchantmentval, Supplier<Ingredient> itemrepair) {
-        this.incorrectBlocksForDrops = incorrectblockfordrops;
-        this.uses = uses;
-        this.speed = speed;
-        this.damage = damagebonus;
-        this.enchantmentValue = enchantmentval;
-        this.repairIngredient = new LazyLoadedValue<>(itemrepair);
-    }
-
-    public int getUses() {
-        return this.uses;
-    }
-
-    public float getSpeed() {
-        return this.speed;
-    }
-
-    public float getAttackDamageBonus() {
-        return this.damage;
-    }
-
-    @Override
-    public TagKey<Block> getIncorrectBlocksForDrops() {
-        return this.incorrectBlocksForDrops;
-    }
-
-    public int getEnchantmentValue() {
-        return this.enchantmentValue;
-    }
-
-    public Ingredient getRepairIngredient() {
-        return this.repairIngredient.get();
+    private ItemTiers() {
     }
 }

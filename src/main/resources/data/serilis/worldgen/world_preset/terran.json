@@ -1,14 +1,22 @@
 {
   "dimensions": {
     "minecraft:overworld": {
-      "type": "minecraft:overworld",
+      "type": "serilis:terran",
       "generator": {
         "type": "serilis:terran",
         "biome_source": {
           "type": "minecraft:multi_noise",
           "preset": "minecraft:overworld"
         },
-        "settings": "minecraft:overworld"
+        "sea_level": 63,
+        "min_y": -1024,
+        "height": 3056,
+        "vertical_scale": 4.0,
+        "world": {
+          "projection": "equirectangular",
+          "width": 32768,
+          "aspect_ratio": 2.0
+        }
       }
     },
     "minecraft:the_end": {

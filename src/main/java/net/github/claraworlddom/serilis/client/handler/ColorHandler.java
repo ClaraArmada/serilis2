@@ -1,36 +1,29 @@
 package net.github.claraworlddom.serilis.client.handler;
 
+import net.github.claraworlddom.serilis.Serilis;
 import net.github.claraworlddom.serilis.common.blocks.SerilisBlocks;
-import net.github.claraworlddom.serilis.common.items.SerilisItems;
-import net.minecraft.client.renderer.BiomeColors;
-import net.minecraft.core.BlockPos;
-import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.level.BlockAndTintGetter;
-import net.minecraft.world.level.GrassColor;
+import net.github.claraworlddom.serilis.client.MaterialColours;
+import net.minecraft.client.color.block.BlockTintSource;
+import net.minecraft.client.color.block.BlockTintSources;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.DoublePlantBlock;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
 
-@EventBusSubscriber (modid = "serilis", value = {Dist.CLIENT}, bus = EventBusSubscriber.Bus.MOD)
+import java.util.List;
+
+// Item tints are defined in the item model definitions (assets/serilis/items/*.json)
+@EventBusSubscriber(modid = Serilis.MODID, value = Dist.CLIENT)
 public class ColorHandler {
-    public ColorHandler() {
-    }
-
     @SubscribeEvent
-    public static void registerItemColors(RegisterColorHandlersEvent.Item event) {
-        event.getItemColors().register((stack, tintIndex) -> {
-            BlockState state = ((BlockItem)stack.getItem()).getBlock().defaultBlockState();
-            return event.getBlockColors().getColor(state, (BlockAndTintGetter)null, (BlockPos)null, tintIndex);
-        }, SerilisItems.SWITCHGRASS.get());
-    }
-
-    @SubscribeEvent
-    public static void registerBlockColors(RegisterColorHandlersEvent.Block event) {
-        event.getBlockColors().register((state, blockAndTintGetter, pos, i) -> blockAndTintGetter != null && pos != null ? BiomeColors.getAverageGrassColor(blockAndTintGetter, state.getValue(DoublePlantBlock.HALF) == DoubleBlockHalf.UPPER ? pos.below() : pos) : GrassColor.getDefaultColor(), (Block) SerilisBlocks.SWITCHGRASS.get());
+    public static void registerBlockColors(RegisterColorHandlersEvent.BlockTintSources event) {
+        // biome grass color, sampled at the lower half for both halves (same as vanilla tall grass)
+        event.register(List.of(BlockTintSources.doubleTallGrass()),
+                SerilisBlocks.SWITCHGRASS.get(), SerilisBlocks.BLUESTEM.get(), SerilisBlocks.GRAMA.get(),
+                SerilisBlocks.FESCUE.get(), SerilisBlocks.PRAIRIE_GRASS.get());
+        // cobblestones drawn as vanilla cobblestone take their rock's colour (the others have no tinted faces)
+        BlockTintSource cobbleTint = MaterialColours::cobbleTint;
+        event.register(List.of(cobbleTint), SerilisBlocks.ROCKS.values().stream().map(blocks -> blocks.cobblestone().get()).toArray(Block[]::new));
     }
 }

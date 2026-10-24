@@ -2,7 +2,7 @@ package net.github.claraworlddom.serilis.common;
 
 import net.github.claraworlddom.serilis.Serilis;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -14,7 +14,7 @@ public class ModSounds {
 
     public static final DeferredHolder<SoundEvent, SoundEvent> ROCKS_HITTING = SOUND_EVENTS.register(
             "rocks_hitting",
-            () -> SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(Serilis.MODID, "rocks_hitting"))
+            () -> SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath(Serilis.MODID, "rocks_hitting"))
     );
 
     public static void register(IEventBus eventBus) {

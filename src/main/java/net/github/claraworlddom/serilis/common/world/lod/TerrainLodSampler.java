@@ -1,0 +1,129 @@
+package net.github.claraworlddom.serilis.common.world.lod;
+
+import net.github.claraworlddom.serilis.common.world.tectonic.ColumnProfile;
+import net.github.claraworlddom.serilis.common.world.tectonic.TectonicTerrain;
+import net.github.claraworlddom.serilis.common.world.tectonic.TerrainSections;
+import net.github.claraworlddom.serilis.common.world.tectonic.TerrainSections.Material;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.IntUnaryOperator;
+
+/**
+ * Fills LoD tiles straight from the terrain functions, without generating any chunks (the advantage of a world made
+ * of closed-form functions: any column, anywhere, at any spacing).
+ * <ul>
+ *     <li>Levels 0 and 1 (cells of 1-2 blocks) use the exact columns, sixteen by sixteen like chunk generation.</li>
+ *     <li>Coarser levels take every cell's height and water from {@link TectonicTerrain#lodColumnAt} (the eroded height
+ *     without the sub-cell detail), and the surface (soil, sand, snow, ice, bare rock) from full column profiles on
+ *     every other cell, shared with the neighbours: materials are the costly part, and they vary slowly.</li>
+ * </ul>
+ * Each cell becomes one span of ground (its top material, and the rock or soil seen on its sides) and maybe a water
+ * surface. Thread-safe (the terrain is).
+ */
+public final class TerrainLodSampler {
+    /** Cells this size or smaller use exact columns. */
+    private static final int EXACT_CELL = 2;
+    /** Below the top, the depth whose material shows on a column's sides (under the soil). */
+    private static final int SIDE_DEPTH = 5;
+
+    private final TerrainSections terrain;
+    private final IntUnaryOperator palette;
+    private final int water;
+
+    /** @param palette a packed terrain material ({@link Material}) to its palette index */
+    public TerrainLodSampler(TerrainSections terrain, IntUnaryOperator palette) {
+        this.terrain = terrain;
+        this.palette = palette;
+        this.water = palette.applyAsInt(Material.WATER.id());
+    }
+
+    public TerrainSections terrain() {
+        return terrain;
+    }
+
+    /** Fills every cell of the tile at {@code level}, {@code (tileX, tileZ)} (canonical coordinates), border included. */
+    public void fill(LodColumns c, int tileX, int tileZ) {
+        int cell = c.cellSize();
+        int originX = tileX * LodTile.span(c.level), originZ = tileZ * LodTile.span(c.level);
+        if (cell <= EXACT_CELL) {
+            fillExact(c, originX, originZ, cell);
+        } else {
+            fillSampled(c, originX, originZ, cell);
+        }
+    }
+
+    private void fillExact(LodColumns c, int originX, int originZ, int cell) {
+        Map<Long, TerrainSections.Footprint> footprints = new HashMap<>();
+        for (int z = -LodTile.BORDER; z < LodTile.CELLS + LodTile.BORDER; z++) {
+            for (int x = -LodTile.BORDER; x < LodTile.CELLS + LodTile.BORDER; x++) {
+                int bx = originX + x * cell + cell / 2, bz = originZ + z * cell + cell / 2;
+                int sx = Math.floorDiv(bx, TerrainSections.SIZE), sz = Math.floorDiv(bz, TerrainSections.SIZE);
+                TerrainSections.Footprint footprint = footprints.computeIfAbsent(((long) sx << 32) | (sz & 0xFFFFFFFFL),
+                        k -> terrain.footprint(sx, sz));
+                ColumnProfile profile = footprint.column(bx - sx * TerrainSections.SIZE, bz - sz * TerrainSections.SIZE);
+                apply(c, LodColumns.cell(x, z), profile, profile.height(), profile.waterLevel());
+            }
+        }
+    }
+
+    private void fillSampled(LodColumns c, int originX, int originZ, int cell) {
+        TectonicTerrain tectonic = terrain.terrain();
+        int side = LodTile.SIDE;
+        // materials on every other cell (the even ones), each shared with the cells up to one step east and south
+        ColumnProfile[] donors = new ColumnProfile[(side / 2 + 1) * (side / 2 + 1)];
+        for (int z = -LodTile.BORDER; z < LodTile.CELLS + LodTile.BORDER; z++) {
+            for (int x = -LodTile.BORDER; x < LodTile.CELLS + LodTile.BORDER; x++) {
+                double bx = originX + (x + 0.5) * cell, bz = originZ + (z + 0.5) * cell;
+                int at = LodColumns.cell(x, z);
+                if (!tectonic.shape().contains((int) Math.floor(bx), (int) Math.floor(bz))) {
+                    c.clear(at);
+                    continue;
+                }
+                int[] column = tectonic.lodColumnAt(bx, bz);
+                int dx = Math.floorDiv(x + LodTile.BORDER, 2), dz = Math.floorDiv(z + LodTile.BORDER, 2);
+                int di = dz * (side / 2 + 1) + dx;
+                ColumnProfile donor = donors[di];
+                if (donor == null) {
+                    // the donor sits on the even cell of the pair, with its own height and water
+                    double ex = originX + (dx * 2 - LodTile.BORDER + 0.5) * cell, ez = originZ + (dz * 2 - LodTile.BORDER + 0.5) * cell;
+                    int[] own = ex == bx && ez == bz ? column : tectonic.lodColumnAt(ex, ez);
+                    donor = donors[di] = terrain.profile(ex, ez, own[0], own[1]);
+                }
+                apply(c, at, donor, column[0], column[1]);
+            }
+        }
+    }
+
+    /**
+     * One cell from a column profile, at {@code height} with water up to {@code waterLevel} (the cell's own, which may
+     * differ from the profile's when the profile is a neighbour's).
+     */
+    private void apply(LodColumns c, int at, ColumnProfile profile, int height, int waterLevel) {
+        c.clear(at);
+        if (!profile.onMap()) return;
+        int shift = height - profile.height();
+        // the top: a cap block over the ground (snow, ice on water) if there's a solid one, loose rocks aside
+        int top = profile.height();
+        int topMaterial = profile.material(top);
+        for (int y = profile.height() + 3; y > profile.height(); y--) {
+            int m = profile.material(y);
+            Material kind = Material.kind(m);
+            if (kind.solid() && kind != Material.LOOSE_ROCK && kind != Material.BOULDER) {
+                top = y;
+                topMaterial = m;
+                break;
+            }
+        }
+        boolean frozen = profile.hasWater() && waterLevel > height && Material.kind(profile.material(profile.waterLevel())).solid();
+        if (frozen) {
+            // a frozen lake or sea: the ice is the ground seen from above
+            int ice = profile.material(profile.waterLevel());
+            c.addSpan(at, waterLevel, LodColumns.DEEP, palette.applyAsInt(ice), palette.applyAsInt(ice), LodColumns.SKY);
+            return;
+        }
+        int sideMaterial = profile.material(profile.height() - SIDE_DEPTH);
+        c.addSpan(at, top + shift, LodColumns.DEEP, palette.applyAsInt(topMaterial), palette.applyAsInt(sideMaterial), LodColumns.SKY);
+        if (waterLevel != TectonicTerrain.NO_WATER && waterLevel > height) c.setWater(at, waterLevel, water);
+    }
+}

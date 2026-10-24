@@ -1,0 +1,28 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "serilis:switchgrass",
+          "condition": {
+            "type": "minecraft:all_of",
+            "terms": [
+              {
+                "type": "minecraft:match_block",
+                "blocks": "serilis:switchgrass",
+                "state": {
+                  "half": "lower"
+                }
+              },
+              "minecraft:tool/can_shear"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "random_sequence": "serilis:blocks/switchgrass"
+}

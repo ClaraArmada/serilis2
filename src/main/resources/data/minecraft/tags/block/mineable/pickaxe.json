@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "serilis:boulder"
+    "serilis:limestone/limestone",
+    "serilis:limestone/limestone_boulder"
   ]
 }

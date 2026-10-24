@@ -12,13 +12,36 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Setup JDK 17
+      # Gradle itself runs on Java 21; the mod is compiled with a Java 25 toolchain, which the build downloads
+      # (foojay resolver in settings.gradle)
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
+          java-version: '21'
           distribution: 'temurin'
 
-      - name: Build with Gradle
-        uses: gradle/actions/setup-gradle@v3
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # build = generated assets, compile, unit tests (world generation), jar
+      - name: Build and test
+        run: |
+          chmod +x ./gradlew
+          ./gradlew build --no-daemon
+
+      # in-game tests (drops, recipes, loose blocks) on a headless game test server
+      - name: Game tests
+        run: ./gradlew runGameTestServer --no-daemon
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
         with:
-          arguments: build
+          name: test-reports
+          path: build/reports/tests/
+
+      - name: Upload jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: serilis-jar
+          path: build/libs/*.jar

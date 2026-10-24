@@ -24,3 +24,5 @@ runs
 run-data
 
 repo
+# local development tools (see tools/README.md)
+tools

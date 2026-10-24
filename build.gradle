@@ -3,7 +3,7 @@ plugins {
     id 'eclipse'
     id 'idea'
     id 'maven-publish'
-    id 'net.neoforged.moddev' version '1.0.20'
+    id 'net.neoforged.moddev' version '2.0.148'
 }
 
 tasks.named('wrapper', Wrapper).configure {
@@ -14,7 +14,7 @@ version = mod_version
 group = mod_group_id
 
 repositories {
-    mavenLocal()
+    mavenCentral()
     /*
     maven {
         // location of the maven that hosts JEI files since January 2023
@@ -34,15 +34,11 @@ base {
     archivesName = mod_id
 }
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 neoForge {
     version = project.neo_version
 
-    parchment {
-        mappingsVersion = project.parchment_mappings_version
-        minecraftVersion = project.parchment_minecraft_version
-    }
 
     runs {
         client {
@@ -63,7 +59,7 @@ neoForge {
         }
 
         data {
-            data()
+            clientData()
 
             programArguments.addAll '--mod', project.mod_id, '--all', '--output', file('src/generated/resources/').getAbsolutePath(), '--existing', file('src/main/resources/').getAbsolutePath()
         }
@@ -89,6 +85,10 @@ configurations {
 }
 
 dependencies {
+    // unit tests for the pure-Java world generation (no game needed): ./gradlew test
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
     // compile against the JEI API but do not include it at runtime
     //compileOnly("mezz.jei:jei-${minecraft_version}-common-api:${jei_version}")
     //compileOnly("mezz.jei:jei-${minecraft_version}-neoforge-api:${jei_version}")
@@ -102,7 +102,6 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
             minecraft_version_range: minecraft_version_range,
             neo_version            : neo_version,
             neo_version_range      : neo_version_range,
-            loader_version_range   : loader_version_range,
             mod_id                 : mod_id,
             mod_name               : mod_name,
             mod_license            : mod_license,
@@ -119,6 +118,53 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
 
 sourceSets.main.resources.srcDir generateModMetadata
 neoForge.ideSyncTask generateModMetadata
+
+// ---------------------------------------------------------------- generated assets
+// Textures, blockstates, models, item definitions, loot tables, translations and tags for every rock, gravel, loose
+// rock, soil and sand, generated at build time from the shared rock definitions (common/world/geology). Hand-made
+// files under src/main/resources always win; lang and mining tags are merged (see AssetGen).
+
+sourceSets {
+    assetgen {
+        java.srcDir 'src/assetgen/java'
+    }
+}
+
+dependencies {
+    // only the pure-Java geology definitions are used, so the main classes are enough (no Minecraft at runtime)
+    assetgenImplementation files(sourceSets.main.java.classesDirectory)
+}
+
+def generatedAssets = layout.buildDirectory.dir('generated/serilis-assets')
+var generateAssets = tasks.register('generateAssets', JavaExec) {
+    group = 'build'
+    description = 'Generates rock, soil and sand assets.'
+    classpath = sourceSets.assetgen.runtimeClasspath
+    mainClass = 'net.github.claraworlddom.serilis.assetgen.AssetGen'
+    def handMade = file('src/main/resources')
+    inputs.files(sourceSets.assetgen.runtimeClasspath)
+    inputs.dir(handMade)
+    outputs.dir(generatedAssets)
+    args generatedAssets.get().asFile.absolutePath, handMade.absolutePath
+}
+
+sourceSets.main.resources.srcDir generateAssets
+neoForge.ideSyncTask generateAssets
+
+tasks.named('processResources', ProcessResources) {
+    // these are written merged (hand-made + generated) by AssetGen, so the hand-made copy is left out
+    def merged = ['assets/serilis/lang/en_us.json',
+                  'data/minecraft/tags/block/mineable/pickaxe.json',
+                  'data/minecraft/tags/block/mineable/shovel.json',
+                  'data/minecraft/tags/block/blocks_motion_no_leaves.json',
+                  'data/minecraft/tags/block/base_stone_overworld.json',
+                  'data/minecraft/tags/block/dirt.json',
+                  'data/minecraft/tags/block/sand.json']
+    def handMade = file('src/main/resources').toPath()
+    eachFile { details ->
+        if (merged.contains(details.relativePath.pathString) && details.file.toPath().startsWith(handMade)) details.exclude()
+    }
+}
 
 publishing {
     publications {
@@ -141,5 +187,15 @@ idea {
     module {
         downloadSources = true
         downloadJavadoc = true
+    }
+}
+
+tasks.named('test', Test).configure {
+    useJUnitPlatform()
+    // building a planet routes its rivers: give the tests room and some patience
+    maxHeapSize = '1g'
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
     }
 }

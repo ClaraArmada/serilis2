@@ -6,9 +6,7 @@
     "###"
   ],
   "key": {
-    "#": {
-      "item": "serilis:rock"
-    }
+    "#": "serilis:limestone/limestone_rock"
   },
   "result": {
     "id": "minecraft:cobblestone_slab",

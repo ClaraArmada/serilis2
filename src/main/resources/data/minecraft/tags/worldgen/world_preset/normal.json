@@ -1,5 +1,11 @@
 {
+  "replace": true,
   "values": [
-    "serilis:terran"
+    "serilis:terran",
+    "minecraft:normal",
+    "minecraft:flat",
+    "minecraft:large_biomes",
+    "minecraft:amplified",
+    "minecraft:single_biome_surface"
   ]
 }
