@@ -1,0 +1,42 @@
+gradle.projectsEvaluated {
+    def root=gradle.rootProject
+    root.sourceSets.main.java.srcDir(root.file('tools/client'))
+    root.neoForge.runs.client {
+        gameDirectory=root.file('build/reports/terrain-bugs-2026-10-30/client')
+        def output=root.file((root.findProperty('bugReport') ?: 'build/reports/terrain-bugs-2026-10-30')+'/'+(root.findProperty('bugRun') ?: 'before'))
+        if(root.hasProperty('bugWater'))systemProperty 'serilis.lodWaterSmoke',output.absolutePath
+        else if(root.hasProperty('bugPreview'))systemProperty 'serilis.previewSmoke',output.absolutePath
+        else systemProperty 'serilis.terrainBugSmoke',output.absolutePath
+        systemProperty 'serilis.terrainBugWorld',root.findProperty('bugWorld') ?: ''
+        systemProperty 'serilis.terrainBugRegular',root.hasProperty('bugRegular').toString()
+        systemProperty 'serilis.terrainBugVertical',root.findProperty('bugVertical') ?: '0'
+        jvmArgument '-Xmx1400m'
+        jvmArgument '-XX:ActiveProcessorCount=4'
+    }
+    // Prepare once, then run the client after Gradle has exited so their memory does not overlap.
+    def client=root.tasks.named('runClient').get()
+    root.tasks.register('prepareTerrainBugLaunch') {
+        dependsOn client.taskDependencies.getDependencies(client)
+        notCompatibleWithConfigurationCache('Captures an isolated, fully prepared development client invocation')
+        doLast {
+            def output=root.file((root.findProperty('bugReport') ?: 'build/reports/terrain-bugs-2026-10-30')+'/'+(root.findProperty('bugRun') ?: 'before'))
+            output.mkdirs()
+            def vmArgs=new File(output,'client-vm.args')
+            def programArgs=new File(output,'client-program.args')
+            vmArgs.text=root.file('build/moddev/clientRunVmArgs.txt').text
+            programArgs.text=root.file('build/moddev/clientRunProgramArgs.txt').text
+            def args=new ArrayList<String>(client.allJvmArgs.collect {
+                it.startsWith('@') && it.endsWith('clientRunVmArgs.txt') ? '@'+vmArgs.absolutePath : it
+            })
+            args.addAll(['-cp',client.classpathProvider.asPath,client.mainClass.get()])
+            args.addAll(client.args.collect {
+                it.toString().startsWith('@') && it.toString().endsWith('clientRunProgramArgs.txt') ? '@'+programArgs.absolutePath : it.toString()
+            })
+            client.argumentProviders.each {args.addAll(it.asArguments())}
+            def env=client.environmentProperty.get().collectEntries {k,v -> [(k):v.toString()]}
+            def launch=[executable:client.javaLauncher.get().executablePath.asFile.absolutePath,
+                        directory:client.gameDirectory.get().asFile.absolutePath,arguments:args,environment:env,heapLimitMiB:1400]
+            new File(output,'launch.json').text=groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(launch))
+        }
+    }
+}

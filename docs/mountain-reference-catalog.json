@@ -1,0 +1,128 @@
+[
+  {
+    "index": 1,
+    "label": "Alps",
+    "path": "references/mountains/ranges/01-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 2,
+    "label": "Pyrenees",
+    "path": "references/mountains/ranges/02-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 3,
+    "label": "Norway",
+    "path": "references/mountains/ranges/03-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 4,
+    "label": "Iceland",
+    "path": "references/mountains/ranges/04-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 5,
+    "label": "East of the Himalayas",
+    "path": "references/mountains/ranges/05-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 6,
+    "label": "Yunnan and Sichuan",
+    "path": "references/mountains/ranges/06-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 7,
+    "label": "West Atlas",
+    "path": "references/mountains/ranges/07-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 8,
+    "label": "Northwest Saudi Arabia",
+    "path": "references/mountains/ranges/08-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 9,
+    "label": "Southern Iran",
+    "path": "references/mountains/ranges/09-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 10,
+    "label": "East Kurdistan",
+    "path": "references/mountains/ranges/10-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 11,
+    "label": "Caucasus",
+    "path": "references/mountains/ranges/11-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 12,
+    "label": "Romania",
+    "path": "references/mountains/ranges/12-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 13,
+    "label": "Southwestern US",
+    "path": "references/mountains/ranges/13-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 14,
+    "label": "Northern Mexico",
+    "path": "references/mountains/ranges/14-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 15,
+    "label": "British Columbia",
+    "path": "references/mountains/ranges/15-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 16,
+    "label": "Rockies",
+    "path": "references/mountains/ranges/16-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 17,
+    "label": "Southwestern Alaska",
+    "path": "references/mountains/ranges/17-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 18,
+    "label": "Northwest Canada",
+    "path": "references/mountains/ranges/18-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 19,
+    "label": "Colombia and Venezuela",
+    "path": "references/mountains/ranges/19-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 20,
+    "label": "Northern Andes",
+    "path": "references/mountains/ranges/20-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  },
+  {
+    "index": 21,
+    "label": "Southern Andes",
+    "path": "references/mountains/ranges/21-range.png",
+    "source": "User-provided screenshot; location label supplied by user; scale and date not calibrated"
+  }
+]

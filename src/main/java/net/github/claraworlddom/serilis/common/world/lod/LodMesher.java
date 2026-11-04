@@ -15,8 +15,8 @@ import static net.github.claraworlddom.serilis.common.world.lod.LodTile.UNITS;
  *     they can be textured.</li>
  *     <li>{@link Style#SMOOTH}: a sloped surface through the cell corners, as for distant terrain: far fewer polygons
  *     than blocks, merged into large quads wherever the ground is flat enough (a quadtree), colours blended per
- *     corner, and skirts along the tile edges so neighbouring tiles of other levels leave no gaps. Deep sea floor is
- *     left out (the water above it is drawn nearly opaque).</li>
+ *     corner, and skirts along tile edges to cover height disagreements. Deep sea floor is retained by default
+ *     for transparent water and submerged cameras.</li>
  * </ul>
  * Water surfaces are greedy-merged flat quads in both styles. Pure Java and stateless (one instance can serve all
  * threads).
@@ -32,10 +32,16 @@ public final class LodMesher {
     private static final int RIM_MAX_LEVEL = 2;
 
     private final IntUnaryOperator colours;
+    private final boolean retainSeafloor;
 
     /** @param colours a palette material's colour, 0xRRGGBB (for smooth meshes) */
     public LodMesher(IntUnaryOperator colours) {
+        this(colours,true);
+    }
+
+    public LodMesher(IntUnaryOperator colours, boolean retainSeafloor) {
         this.colours = colours;
+        this.retainSeafloor = retainSeafloor;
     }
 
     public LodMesh mesh(LodColumns c, Style style) {
@@ -49,7 +55,7 @@ public final class LodMesher {
             new Smooth(c).build(opaque, water);
         }
         int minY = Math.min(opaque.minY, water.minY), maxY = Math.max(opaque.maxY, water.maxY);
-        return new LodMesh(opaque.toArray(), water.toArray(), minY, maxY);
+        return new LodMesh(opaque.toArray(), water.toArray(false), minY, maxY);
     }
 
     private static int u(int cell) {
@@ -281,7 +287,7 @@ public final class LodMesher {
                 for (int x = 0; x < CELLS; x++) {
                     int i = LodColumns.cell(x, z), g = c.groundTop(i);
                     boolean deep = c.waterTop(i) != LodColumns.NONE && c.waterTop(i) - g > DEEP_WATER + 2 * cell;
-                    ground[z * CELLS + x] = g != LodColumns.NONE && !deep;
+                    ground[z * CELLS + x] = g != LodColumns.NONE && (retainSeafloor || !deep);
                     // water also covers a ring of dry cells, at its own level: the smooth shore dips under it
                     int level = LodColumns.NONE;
                     for (int dz = -1; dz <= 1; dz++) {

@@ -43,10 +43,15 @@ public final class TerrainNoise {
         int x0 = (int) Math.floor(x), y0 = (int) Math.floor(y), z0 = (int) Math.floor(z);
         double fx = x - x0, fy = y - y0, fz = z - z0;
         double u = fade(fx), v = fade(fy), w = fade(fz);
-        double x00 = lerp(u, grad(x0, y0, z0, salt, fx, fy, fz), grad(x0 + 1, y0, z0, salt, fx - 1, fy, fz));
-        double x10 = lerp(u, grad(x0, y0 + 1, z0, salt, fx, fy - 1, fz), grad(x0 + 1, y0 + 1, z0, salt, fx - 1, fy - 1, fz));
-        double x01 = lerp(u, grad(x0, y0, z0 + 1, salt, fx, fy, fz - 1), grad(x0 + 1, y0, z0 + 1, salt, fx - 1, fy, fz - 1));
-        double x11 = lerp(u, grad(x0, y0 + 1, z0 + 1, salt, fx, fy - 1, fz - 1), grad(x0 + 1, y0 + 1, z0 + 1, salt, fx - 1, fy - 1, fz - 1));
+        // Adjacent corners share z and y/z hash terms. Reuse them without changing hash or floating-point order.
+        long zHash0 = mix(z0 * 0xC2B2AE3D27D4EB4FL + salt), zHash1 = mix((z0 + 1) * 0xC2B2AE3D27D4EB4FL + salt);
+        long yz00 = mix(y0 * 0xD1B54A32D192ED03L ^ zHash0), yz10 = mix((y0 + 1) * 0xD1B54A32D192ED03L ^ zHash0);
+        long yz01 = mix(y0 * 0xD1B54A32D192ED03L ^ zHash1), yz11 = mix((y0 + 1) * 0xD1B54A32D192ED03L ^ zHash1);
+        long hx0 = x0 * 0x9E3779B97F4A7C15L, hx1 = (x0 + 1) * 0x9E3779B97F4A7C15L;
+        double x00 = lerp(u, grad(hx0, yz00, fx, fy, fz), grad(hx1, yz00, fx - 1, fy, fz));
+        double x10 = lerp(u, grad(hx0, yz10, fx, fy - 1, fz), grad(hx1, yz10, fx - 1, fy - 1, fz));
+        double x01 = lerp(u, grad(hx0, yz01, fx, fy, fz - 1), grad(hx1, yz01, fx - 1, fy, fz - 1));
+        double x11 = lerp(u, grad(hx0, yz11, fx, fy - 1, fz - 1), grad(hx1, yz11, fx - 1, fy - 1, fz - 1));
         return lerp(w, lerp(v, x00, x10), lerp(v, x01, x11));
     }
 
@@ -95,8 +100,8 @@ public final class TerrainNoise {
                 p.z() + amplitude * fbm(p, scale, octaves, salt + 15887));
     }
 
-    private double grad(int x, int y, int z, int salt, double dx, double dy, double dz) {
-        double[] g = GRADIENTS[(int) Long.remainderUnsigned(hash(x, y, z, salt), 12)];
+    private double grad(long xHash, long yzHash, double dx, double dy, double dz) {
+        double[] g = GRADIENTS[(int) Long.remainderUnsigned(mix(seed ^ mix(xHash ^ yzHash)), 12)];
         return g[0] * dx + g[1] * dy + g[2] * dz;
     }
 

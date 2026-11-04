@@ -27,6 +27,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class LodPalette implements AutoCloseable {
     private static final int WATER_COLOUR = 0x3F76E4, FOLIAGE = 0x48B518, GRASS = 0x79C05A;
     private static final int ENTRY_BYTES = 16;
+    // Read once on the render thread, including every animation frame: flat water must represent the actual fluid.
+    private final int[] waterAppearance = waterAppearance();
 
     private final Map<BlockState, Integer> indices = new IdentityHashMap<>();
     private final List<BlockState> states = new ArrayList<>();
@@ -60,11 +62,28 @@ public final class LodPalette implements AutoCloseable {
         return index < c.length ? c[index] & 0xFFFFFF : 0x808080;
     }
 
-    private static int flatColour(BlockState state) {
-        if (state.is(Blocks.WATER)) return WATER_COLOUR;
+    private int flatColour(BlockState state) {
+        if (state.is(Blocks.WATER)) return waterAppearance[0];
         int colour = MaterialColours.block(state) & 0xFFFFFF;
         // blocks without a map colour (it's black then): the average of their texture
         return colour != 0 ? colour : textureAverage(state);
+    }
+
+    float waterAlpha() { return waterAppearance[1] / 255f; }
+
+    private static int[] waterAppearance() {
+        try {
+            var image=Minecraft.getInstance().getModelManager().getFluidStateModelSet()
+                    .get(Blocks.WATER.defaultBlockState().getFluidState()).stillMaterial().sprite().contents().getOriginalImage();
+            long r=0,g=0,b=0,a=0,n=(long)image.getWidth()*image.getHeight();
+            for(int y=0;y<image.getHeight();y++)for(int x=0;x<image.getWidth();x++) {
+                int pixel=image.getPixel(x,y);
+                r+=(pixel>>16)&255;g+=(pixel>>8)&255;b+=pixel&255;a+=pixel>>>24;
+            }
+            if(n>0)return new int[]{(int)(r/n)*((WATER_COLOUR>>16)&255)/255<<16
+                    |(int)(g/n)*((WATER_COLOUR>>8)&255)/255<<8|(int)(b/n)*(WATER_COLOUR&255)/255,(int)(a/n)};
+        } catch(RuntimeException ignored) { }
+        return new int[]{WATER_COLOUR,180};
     }
 
     private static int textureAverage(BlockState state) {
@@ -117,7 +136,9 @@ public final class LodPalette implements AutoCloseable {
                 for (int i = 0; i < capacity; i++) {
                     if (i < snapshot.length) {
                         BlockState state = snapshot[i];
-                        TextureAtlasSprite sprite = models.getParticleMaterial(state).sprite();
+                        TextureAtlasSprite sprite = state.is(Blocks.WATER)
+                                ? Minecraft.getInstance().getModelManager().getFluidStateModelSet().get(state.getFluidState()).stillMaterial().sprite()
+                                : models.getParticleMaterial(state).sprite();
                         data.putInt(0xFF000000 | colour(i));
                         data.putInt(unorm16(sprite.getU0()) | unorm16(sprite.getV0()) << 16);
                         data.putInt(unorm16(sprite.getU1()) | unorm16(sprite.getV1()) << 16);

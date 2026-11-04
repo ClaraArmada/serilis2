@@ -35,7 +35,8 @@ import java.util.WeakHashMap;
 @EventBusSubscriber(modid = Serilis.MODID, value = Dist.CLIENT)
 public final class WorldTypeText {
     private static final Tooltip TERRAN_INFO = Tooltip.create(Component.translatable("generator.serilis.terran.info"));
-    private static final int LOADING_MESSAGES = 14;
+    private static final Tooltip TERRAN_DEEP_INFO = Tooltip.create(Component.translatable("generator.serilis.terran_deep.info"));
+    private static final int LOADING_MESSAGES = 32;
     /** How long each loading message stays up, in milliseconds. */
     private static final long MESSAGE_TIME = 2200;
     /** World type buttons currently showing the terran description. */
@@ -60,10 +61,11 @@ public final class WorldTypeText {
         // the world tab's widgets come and go with the tab, so look for the type button each frame (a handful of widgets)
         for (GuiEventListener listener : screen.children()) {
             if (listener instanceof CycleButton<?> button && button.getValue() instanceof WorldCreationUiState.WorldTypeEntry type) {
-                boolean terran = type.preset() != null && type.preset().is(PresetEditors.TERRAN);
+                boolean deep = type.preset() != null && type.preset().is(PresetEditors.TERRAN_DEEP);
+                boolean terran = deep || type.preset() != null && type.preset().is(PresetEditors.TERRAN);
                 if (terran) {
                     // every frame: vanilla clears it whenever any setting changes
-                    button.setTooltip(TERRAN_INFO);
+                    button.setTooltip(deep ? TERRAN_DEEP_INFO : TERRAN_INFO);
                     DESCRIBED.add(button);
                 } else if (DESCRIBED.remove(button)) {
                     button.setTooltip(null); // vanilla sets its own (amplified) when the type changes

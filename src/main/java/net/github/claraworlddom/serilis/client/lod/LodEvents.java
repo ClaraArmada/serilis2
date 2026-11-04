@@ -17,7 +17,7 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 
-/** Wires distant terrain into the game: drawing after the sky, chunks arriving, fog, the server's terrain settings. */
+/** Wires distant terrain lifecycle, arriving chunks, fog and the server's terrain settings into the game. */
 @EventBusSubscriber(modid = Serilis.MODID, value = Dist.CLIENT)
 public final class LodEvents {
     private LodEvents() {
@@ -42,8 +42,7 @@ public final class LodEvents {
 
     @SubscribeEvent
     public static void afterSky(RenderLevelStageEvent.AfterSky event) {
-        LodManager manager = LodManager.get();
-        if (manager != null) manager.render(event.getLevelRenderState().cameraRenderState, event.getModelViewMatrix());
+        LodManager.get(); // establish lifecycle/far plane; actual draws follow native opaque terrain
     }
 
     @SubscribeEvent

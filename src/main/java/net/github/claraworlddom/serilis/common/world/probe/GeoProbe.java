@@ -6,6 +6,7 @@ import net.github.claraworlddom.serilis.common.network.GeoProbePayload;
 import net.github.claraworlddom.serilis.common.world.SLChunkGenerator;
 import net.github.claraworlddom.serilis.common.world.geology.RockType;
 import net.github.claraworlddom.serilis.common.world.tectonic.ColumnProfile;
+import net.github.claraworlddom.serilis.common.world.tectonic.Formation;
 import net.github.claraworlddom.serilis.common.world.tectonic.TectonicTerrain;
 import net.github.claraworlddom.serilis.common.world.tectonic.TerrainSections;
 import net.github.claraworlddom.serilis.common.world.tectonic.TerrainSections.Material;
@@ -38,7 +39,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class GeoProbe {
     public enum Mode {
-        CROSS_SECTION("Cross-section"), ROCK_MAP("Rock map"), SOIL_MAP("Ground map"), PLATE_MAP("Plate map"), BLOCK_INFO("Block info");
+        CROSS_SECTION("Cross-section"), ROCK_MAP("Rock map"), SOIL_MAP("Ground map"), PLATE_MAP("Plate map"), BLOCK_INFO("Block info"),
+        FORMATION_SECTION("Formation section");
 
         public final String label;
 
@@ -92,7 +94,7 @@ public final class GeoProbe {
         Util.backgroundExecutor().execute(() -> {
             try {
                 GeoProbePayload image = switch (mode) {
-                    case CROSS_SECTION -> crossSection(terrain, x, z, eyeY, yaw);
+                    case CROSS_SECTION, FORMATION_SECTION -> crossSection(terrain, x, z, eyeY, yaw, mode == Mode.FORMATION_SECTION);
                     case ROCK_MAP, SOIL_MAP -> groundMap(terrain, x, z, mode == Mode.ROCK_MAP);
                     case PLATE_MAP -> plateMap(terrain, x, z);
                     case BLOCK_INFO -> throw new AssertionError();
@@ -107,7 +109,7 @@ public final class GeoProbe {
     // ---------------------------------------------------------------- images
 
     /** A vertical slice along the player's facing, from their feet to {@link #SECTION_LENGTH} blocks ahead. */
-    private static GeoProbePayload crossSection(TerrainSections terrain, double x0, double z0, double eyeY, float yaw) {
+    private static GeoProbePayload crossSection(TerrainSections terrain, double x0, double z0, double eyeY, float yaw, boolean formations) {
         double dx = -Math.sin(Math.toRadians(yaw)), dz = Math.cos(Math.toRadians(yaw));
         ColumnProfile[] columns = new ColumnProfile[SECTION_LENGTH];
         int highest = (int) eyeY;
@@ -121,7 +123,15 @@ public final class GeoProbe {
             int y = top - row;
             for (int i = 0; i < SECTION_LENGTH; i++) {
                 int material = columns[i].material(y);
-                pixels[row * SECTION_LENGTH + i] = Material.kind(material) == Material.AIR ? -1 : material;
+                if (formations) {
+                    int colour = switch (Material.kind(material)) {
+                        case AIR -> 0xD2E6F1;
+                        case WATER -> 0x226A9B;
+                        case ROCK -> plateColour(columns[i].strata().formationAt(y));
+                        default -> 0x80795C;
+                    };
+                    pixels[row * SECTION_LENGTH + i] = 0xFF000000 | colour;
+                } else pixels[row * SECTION_LENGTH + i] = Material.kind(material) == Material.AIR ? -1 : material;
             }
         }
         double bearing = (yaw + 180 + 360) % 360;
@@ -129,8 +139,9 @@ public final class GeoProbe {
         notes.add(String.format(Locale.ROOT, "Facing %s (%.0f°), %d blocks", compass(bearing), bearing, SECTION_LENGTH));
         notes.add(String.format(Locale.ROOT, "y %d at the top, %d at the bottom", top, top - SECTION_HEIGHT + 1));
         notes.add("1 pixel = 1 block, no vertical exaggeration");
-        return new GeoProbePayload("Cross-section", String.format(Locale.ROOT, "from %d, %d", (int) x0, (int) z0),
-                SECTION_LENGTH, SECTION_HEIGHT, true, pixels, 0, (int) (top - eyeY), notes);
+        if (formations) notes.add("Colours trace formations through rock changes; event order is relative, not a date");
+        return new GeoProbePayload(formations ? "Formation section" : "Cross-section", String.format(Locale.ROOT, "from %d, %d", (int) x0, (int) z0),
+                SECTION_LENGTH, SECTION_HEIGHT, !formations, pixels, 0, (int) (top - eyeY), notes);
     }
 
     /** The rock at the top of the ground (under any soil), or the ground's surface, around the player; north up. */
@@ -240,6 +251,9 @@ public final class GeoProbe {
         int width = WorldWrap.width(level);
         int x = width == 0 ? pos.getX() : WorldWrap.wrap(pos.getX(), width), z = pos.getZ();
         ColumnProfile column = terrain.column(x, z);
+        long formation = column.strata().formationAt(pos.getY());
+        lines.add(Atmosphere.line("Generated formation", String.format(Locale.ROOT, "%016x, %s, relative event %d",
+                formation, Formation.origin(formation).name().toLowerCase(Locale.ROOT), Formation.order(formation))));
         lines.add(Atmosphere.line("Ground", "y " + column.height() + (column.hasWater() ? ", water to y " + column.waterLevel() : "")
                 + ", surface " + materialName(column.surfaceMaterial())));
         lines.add(Atmosphere.line("Layers", strata(column, 96)));

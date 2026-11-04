@@ -1,0 +1,11 @@
+// Isolated client fixture. It never opens a player's normal saves/config directory.
+gradle.projectsEvaluated {
+    def root=gradle.rootProject
+    root.sourceSets.main.java.srcDir(root.file('tools/client'))
+    root.neoForge.runs.client {
+        gameDirectory=root.file('build/reports/cube-height-2026-10-28/client')
+        systemProperty 'serilis.cubeSmoke',root.file('build/reports/cube-height-2026-10-28').absolutePath
+        systemProperty 'serilis.cubeSmokeWorld',root.findProperty('cubeSmokeWorld') ?: ''
+        jvmArgument '-Xmx3g'
+    }
+}

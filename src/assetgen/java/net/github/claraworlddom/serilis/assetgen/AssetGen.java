@@ -7,12 +7,14 @@ import net.github.claraworlddom.serilis.common.world.geology.SoilType;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.DataOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.GZIPOutputStream;
 
 /**
  * Build-time generator for every rock, gravel, loose rock, soil and sand asset: textures (see {@link TextureGen}),
@@ -81,6 +83,7 @@ public final class AssetGen {
             sandTag.add(MOD + ":soil/" + sand.id());
         }
         debugAssets();
+        testStructure();
         grasses();
         for (Wood wood : WOODS) wood(wood);
         writeLang();
@@ -96,6 +99,26 @@ public final class AssetGen {
         writeTag("data/minecraft/tags/item/stone_crafting_materials.json", stoneCraftingMaterials);
         writeCobbleTints();
         System.out.println("assetgen: wrote " + written + " files, kept " + skipped + " hand-made");
+    }
+
+    /** Game-test scenes place 9x9 floors: declaring a 1x1 template lets parallel scenes overwrite one another. */
+    private void testStructure() throws IOException {
+        String path = "data/" + MOD + "/structure/test_empty.nbt";
+        if (handMade(path)) return;
+        Path file = out.resolve(path);
+        Files.createDirectories(file.getParent());
+        try (DataOutputStream nbt = new DataOutputStream(new GZIPOutputStream(Files.newOutputStream(file)))) {
+            nbt.writeByte(10); nbt.writeUTF(""); // root compound
+            nbt.writeByte(9); nbt.writeUTF("size"); nbt.writeByte(3); nbt.writeInt(3);
+            nbt.writeInt(10); nbt.writeInt(10); nbt.writeInt(10);
+            nbt.writeByte(9); nbt.writeUTF("entities"); nbt.writeByte(10); nbt.writeInt(0);
+            nbt.writeByte(9); nbt.writeUTF("blocks"); nbt.writeByte(10); nbt.writeInt(0);
+            nbt.writeByte(9); nbt.writeUTF("palette"); nbt.writeByte(10); nbt.writeInt(1);
+            nbt.writeByte(8); nbt.writeUTF("id"); nbt.writeUTF("minecraft:air"); nbt.writeByte(0);
+            nbt.writeByte(3); nbt.writeUTF("DataVersion"); nbt.writeInt(5023); // Minecraft 26.3
+            nbt.writeByte(0);
+        }
+        written++;
     }
 
     // ---------------------------------------------------------------- rocks
@@ -130,10 +153,11 @@ public final class AssetGen {
         blockItem(stone);
         // stone breaks into its cobblestone, unless mined with silk touch
         String cobble = dir + id + "_cobblestone";
+        String miningDrop = rock.miningProduct() != null ? rock.miningProduct() : MOD + ":" + cobble;
         write("data/" + MOD + "/loot_table/blocks/" + stone + ".json",
                 "{\"type\":\"minecraft:block\",\"pools\":[{\"entries\":[{\"type\":\"minecraft:alternatives\",\"children\":["
                         + "{\"type\":\"minecraft:item\",\"condition\":\"minecraft:tool/can_silk_touch\",\"name\":\"" + MOD + ":" + stone + "\"},"
-                        + "{\"type\":\"minecraft:item\",\"condition\":{\"type\":\"minecraft:survives_explosion\"},\"name\":\"" + MOD + ":" + cobble + "\"}]}],"
+                        + "{\"type\":\"minecraft:item\",\"condition\":{\"type\":\"minecraft:survives_explosion\"},\"name\":\"" + miningDrop + "\"}]}],"
                         + "\"rolls\":1}],\"random_sequence\":\"" + MOD + ":blocks/" + stone + "\"}");
         cobblestone(rock, cobble, stone);
         lang.put("block." + MOD + "." + stone.replace('/', '.'), title(id));

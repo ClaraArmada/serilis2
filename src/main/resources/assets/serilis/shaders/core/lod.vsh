@@ -1,10 +1,11 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
 
-// Serilis distant terrain (level of detail). Vertices are packed into three uints (see LodMesh):
+// Serilis distant terrain (level of detail). Vertices are packed into four uints (see LodMesh):
 //   x: tile-local x | z << 16 (sixteenths of a cell)
-//   y: y in quarter blocks (signed 16 bits) | shade << 16 | face << 24 | flags << 28
+//   y: reserved low 16 bits | shade << 16 | face << 24 | flags << 28
 //   z: material (palette index, or RGB565 when flag 1 is set) | block light << 16 | sky light << 20 | aux << 24
+//   w: y in quarter blocks (signed 32 bits)
 
 #include <minecraft:fog.glsl>
 #include <minecraft:globals.glsl>
@@ -12,7 +13,7 @@
 #include <minecraft:sample_lightmap.glsl>
 #include <serilis:lod.glsl>
 
-layout(location = 0) in uvec3 Packed;
+layout(location = 0) in uvec4 Packed;
 layout(location = 1) in ivec3 TileOrigin;
 layout(location = 2) in vec2 TileScale;
 
@@ -34,9 +35,15 @@ const float FACE_SHADE[7] = float[](0.5, 1.0, 0.8, 0.8, 0.6, 0.6, 1.0);
 void main() {
     uint w0 = Packed.x, w1 = Packed.y, w2 = Packed.z;
     float scale = TileScale.x;
-    vec3 local = vec3(float(w0 & 0xFFFFu) * scale, float(int(w1 << 16) >> 16) * 0.25, float(w0 >> 16) * scale);
+    int yUnits = int(Packed.w);
+    int yBlock = yUnits >> 2;
+    vec3 local = vec3(float(w0 & 0xFFFFu) * scale, float(yUnits & 3) * 0.25, float(w0 >> 16) * scale);
+#ifdef WATER
+    // The packed quarter-block mesh stores .75. Match the native still-fluid height (8/9) when drawing.
+    local.y += WATER_SURFACE_OFFSET;
+#endif
     // camera-relative, with the integer parts subtracted exactly
-    ivec3 origin = TileOrigin - CameraBlockPos;
+    ivec3 origin = TileOrigin + ivec3(0, yBlock, 0) - CameraBlockPos;
     vec3 pos = vec3(origin) + local + CameraOffset;
     crossFade = TileScale.y;
     uint face = (w1 >> 24) & 0xFu;
@@ -72,7 +79,7 @@ void main() {
     waterDepth = float(w2 >> 24);
 
     // block coordinates across the face, for texturing
-    vec3 world = vec3(TileOrigin) + local;
+    vec3 world = vec3(TileOrigin) + local + vec3(0.0, float(yBlock), 0.0);
     faceCoord = face <= 1u ? world.xz : (face <= 3u ? vec2(world.x, -world.y) : vec2(world.z, -world.y));
 
     sphericalVertexDistance = fog_spherical_distance(pos);

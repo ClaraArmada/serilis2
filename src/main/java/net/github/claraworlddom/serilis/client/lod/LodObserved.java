@@ -1,6 +1,8 @@
 package net.github.claraworlddom.serilis.client.lod;
 
 import net.github.claraworlddom.serilis.common.world.lod.LodColumns;
+import net.github.claraworlddom.serilis.common.world.lod.ByteBoundedCache;
+import net.github.claraworlddom.serilis.client.SerilisClientConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
@@ -16,9 +18,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Chunks the player has seen, remembered for distant terrain: for every column, the solid spans near the surface
@@ -29,20 +28,19 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class LodObserved {
     /** How far below the surface a column is scanned for spans. */
     private static final int SCAN_DEPTH = 96;
-    private static final short NO_WATER = Short.MIN_VALUE;
+    private static final int NO_WATER = Integer.MIN_VALUE;
 
     /** One chunk's columns: spans of column {@code i} are {@code spans[start[i] .. start[i + 1])}. */
     static final class Chunk {
         final short[] start = new short[257];
-        long[] spans; // top 16 | bottom 16 | top material 16 | side material 16; bottom Short.MIN_VALUE = down to the bottom
+        int[] top, bottom, materials; // full signed heights; materials remain two unsigned 16-bit palette indices
         byte[] light;
-        final short[] waterTop = new short[256];
+        final int[] waterTop = new int[256];
         final short[] waterMaterial = new short[256];
-        volatile long stamp;
     }
 
-    private final Map<Long, Chunk> chunks = new ConcurrentHashMap<>();
-    private final AtomicLong clock = new AtomicLong();
+    private final ByteBoundedCache<Long, Chunk> chunks = new ByteBoundedCache<>(c ->
+            128L + 2L * (c.start.length + c.waterMaterial.length) + 4L * c.waterTop.length + 12L * c.top.length + c.light.length);
     private final LodPalette palette;
 
     public LodObserved(LodPalette palette) {
@@ -53,18 +51,27 @@ public final class LodObserved {
         return chunks.size();
     }
 
+    public long bytes() { return chunks.bytes(); }
+
+    public void trim() { chunks.trim(SerilisClientConfig.lodRememberedChunks(), SerilisClientConfig.lodRememberedBytes()); }
+
     public void clear() {
         chunks.clear();
     }
 
+    public void close() { chunks.close(); }
+
     public boolean has(int canonicalChunkX, int chunkZ) {
-        return chunks.containsKey(ChunkPos.pack(canonicalChunkX, chunkZ));
+        return chunks.contains(ChunkPos.pack(canonicalChunkX, chunkZ));
     }
 
     /** Scans a loaded chunk (any thread: reads may race with the main thread's edits, at worst a block out of date). */
     public void scan(Level level, LevelChunk chunk, int canonicalChunkX, int limit) {
+        if (level instanceof net.minecraft.client.multiplayer.ClientLevel client) {
+            if (!net.github.claraworlddom.serilis.client.ClientCubes.surfaceKnown(client,chunk)) return;
+        }
         Chunk c = new Chunk();
-        List<long[]> collected = new ArrayList<>(320);
+        List<int[]> collected = new ArrayList<>(320);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         int minY = level.getMinY(), baseX = chunk.getPos().getMinBlockX(), baseZ = chunk.getPos().getMinBlockZ();
         int count = 0;
@@ -73,13 +80,22 @@ public final class LodObserved {
             c.start[i] = (short) count;
             c.waterTop[i] = NO_WATER;
             int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz);
+            BlockState surface = chunk.getBlockState(pos.set(baseX+lx,y,baseZ+lz));
+            if (isWater(surface)) {
+                c.waterTop[i] = y;
+                c.waterMaterial[i] = (short)palette.index(surface.getFluidState().createLegacyBlock());
+                // The heightmap can locate a deep bed without walking hundreds of water blocks per column.
+                // An unavailable bed in a streamed cube still falls back to the procedural column.
+                int bed = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR,lx,lz);
+                if (bed < y && solid(chunk.getBlockState(pos.setY(bed)))) y = bed;
+            }
             int floor = Math.max(minY, y - SCAN_DEPTH);
             int spans = 0;
             while (y >= floor && spans < LodColumns.MAX_SPANS) {
                 BlockState state = chunk.getBlockState(pos.set(baseX + lx, y, baseZ + lz));
                 if (isWater(state)) {
                     if (c.waterTop[i] == NO_WATER && spans == 0) {
-                        c.waterTop[i] = (short) y;
+                        c.waterTop[i] = y;
                         c.waterMaterial[i] = (short) palette.index(state.getFluidState().createLegacyBlock());
                     }
                     y--;
@@ -99,38 +115,28 @@ public final class LodObserved {
                     y--;
                 }
                 boolean last = y < floor || spans == LodColumns.MAX_SPANS - 1;
-                int bottom = last ? Short.MIN_VALUE : y + 1;
+                int bottom = last ? LodColumns.DEEP : y + 1;
                 pos.setY(top + 1);
                 // the column's top is open to the sky by definition (and freshly arrived chunks aren't lit yet); below
                 // overhangs the light engine says how dark it is
-                int sky = spans == 0 ? 15 : level.getBrightness(LightLayer.SKY, pos), block = level.getBrightness(LightLayer.BLOCK, pos);
+                int sky = spans == 0 && c.waterTop[i] <= top ? 15 : level.getBrightness(LightLayer.SKY, pos);
+                int block = level.getBrightness(LightLayer.BLOCK, pos);
                 int topMaterial = palette.index(topState), sideMaterial = sideState == null ? topMaterial : palette.index(sideState);
-                collected.add(new long[]{pack(top, bottom, topMaterial, sideMaterial), sky << 4 | block});
+                collected.add(new int[]{top, bottom, topMaterial << 16 | sideMaterial, sky << 4 | block});
                 count++;
                 spans++;
                 if (last) break;
             }
-            // nothing solid within reach (a deep ocean, a ravine): the lowest point scanned, as ground
-            if (spans == 0) {
-                int material = palette.index(chunk.getBlockState(pos.set(baseX + lx, floor, baseZ + lz)));
-                collected.add(new long[]{pack(floor, Short.MIN_VALUE, material, material), 0});
-                count++;
-            }
+            // No solid found is unknown seabed, not a black/blue plate 96 blocks below the surface.
         }
         c.start[256] = (short) count;
-        c.spans = new long[count];
+        c.top = new int[count]; c.bottom = new int[count]; c.materials = new int[count];
         c.light = new byte[count];
         for (int k = 0; k < count; k++) {
-            c.spans[k] = collected.get(k)[0];
-            c.light[k] = (byte) collected.get(k)[1];
+            c.top[k] = collected.get(k)[0]; c.bottom[k] = collected.get(k)[1]; c.materials[k] = collected.get(k)[2];
+            c.light[k] = (byte) collected.get(k)[3];
         }
-        c.stamp = clock.incrementAndGet();
-        chunks.put(ChunkPos.pack(canonicalChunkX, chunk.getPos().z()), c);
-        if (chunks.size() > limit) evict(limit);
-    }
-
-    private static long pack(int top, int bottom, int topMaterial, int sideMaterial) {
-        return (long) (top & 0xFFFF) << 48 | (long) (bottom & 0xFFFF) << 32 | (long) (topMaterial & 0xFFFF) << 16 | (sideMaterial & 0xFFFF);
+        chunks.put(ChunkPos.pack(canonicalChunkX, chunk.getPos().z()), c, limit, SerilisClientConfig.lodRememberedBytes());
     }
 
     private static boolean isWater(BlockState state) {
@@ -147,15 +153,6 @@ public final class LodObserved {
         return state.isSolid() && state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) != MapColor.NONE;
     }
 
-    private void evict(int limit) {
-        // forget the oldest tenth beyond the limit in one go (sorting is rare and cheap next to the scans)
-        long[] stamps = chunks.values().stream().mapToLong(c -> c.stamp).sorted().toArray();
-        int drop = chunks.size() - limit + limit / 10;
-        if (drop <= 0 || stamps.length == 0) return;
-        long cutoff = stamps[Math.min(drop, stamps.length) - 1];
-        chunks.values().removeIf(c -> c.stamp <= cutoff);
-    }
-
     /** The remembered chunk at a canonical chunk position, or null. */
     @Nullable Chunk chunk(int canonicalChunkX, int chunkZ) {
         return chunks.get(ChunkPos.pack(canonicalChunkX, chunkZ));
@@ -163,12 +160,10 @@ public final class LodObserved {
 
     /** Copies column (lx, lz) of a remembered chunk into a tile cell. */
     static void copy(Chunk c, int lx, int lz, LodColumns columns, int cell) {
-        columns.clear(cell);
         int i = lz << 4 | lx;
+        if (c.start[i] < c.start[i + 1]) columns.clear(cell); // otherwise retain the procedural seabed, if available
         for (int k = c.start[i]; k < c.start[i + 1]; k++) {
-            long s = c.spans[k];
-            int top = (short) (s >>> 48), bottom = (short) (s >>> 32);
-            columns.addSpan(cell, top, bottom == Short.MIN_VALUE ? LodColumns.DEEP : bottom, (int) (s >>> 16) & 0xFFFF, (int) s & 0xFFFF, c.light[k] & 0xFF);
+            columns.addSpan(cell, c.top[k], c.bottom[k], c.materials[k] >>> 16, c.materials[k] & 0xFFFF, c.light[k] & 0xFF);
         }
         if (c.waterTop[i] != NO_WATER) columns.setWater(cell, c.waterTop[i], c.waterMaterial[i] & 0xFFFF);
     }

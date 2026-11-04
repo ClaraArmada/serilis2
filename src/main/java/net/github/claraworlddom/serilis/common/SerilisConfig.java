@@ -29,6 +29,37 @@ public final class SerilisConfig {
                     "then only show distant terrain from chunks they have seen.")
             .define("shareTerrainWithClients", true);
 
+    public static final ModConfigSpec.IntValue VERTICAL_SIMULATION_DISTANCE = BUILDER
+            .comment("Terran worlds: sections above/below a nearby player that simulate entities, random ticks and block entities.",
+                    "0 keeps vanilla's whole-column simulation. Forced chunks and player vehicles remain active.")
+            .defineInRange("verticalSimulationDistance", 16, 0, 128);
+
+    public static final ModConfigSpec.BooleanValue CUBIC_DISK_STORAGE = BUILDER
+            .comment("Experimental Terran disk backend: store section data in 3D cube region files and column metadata in",
+                    "vanilla region files. Disabled by default. Requires this mod to read the saved manifests; disabling",
+                    "rewrites subsequently saved columns to vanilla format. Append-only cube files need future compaction.",
+                    "Enable experimentalCubeLoading separately for deferred block reads; bounded column metadata and lighting remain.")
+            .define("experimentalCubicDiskStorage", false);
+
+    public static final ModConfigSpec.BooleanValue CUBE_LOADING = BUILDER
+            .comment("Experimental Terran section residency: defer mixed-cube generation until accessed and compress cold",
+                    "decoded palettes. Real blocks are restored on demand; column tickets, entities and lighting remain vanilla.",
+                    "Disabled by default while save/reload, travel and mod compatibility are qualified.")
+            .define("experimentalCubeLoading", false);
+
+    public static final ModConfigSpec.IntValue RESIDENT_CUBES = BUILDER
+            .comment("Maximum evictable decoded cube palettes per Terran generator. Compressed snapshots, section headers,",
+                    "lighting, temporary saves and palettes pinned by external mutable access are additional memory.")
+            .defineInRange("residentCubeSections", 4096, 16, 262144);
+
+    public static final ModConfigSpec.BooleanValue CUBE_STREAMING = BUILDER
+            .comment("Experimental per-player vertical cube streaming, requires experimentalCubeLoading and a compatible client.",
+                    "Column/light metadata still uses vanilla bounded-height formats. Keep off on existing servers during qualification.")
+            .define("experimentalCubeStreaming", false);
+    public static final ModConfigSpec.IntValue CUBE_STREAM_RADIUS = BUILDER
+            .comment("Sections above/below each player to stream, including a movement margin. Restart after changing.")
+            .defineInRange("cubeStreamRadius", 34, 4, 128);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private SerilisConfig() {
@@ -49,4 +80,14 @@ public final class SerilisConfig {
     public static boolean windEffect() {
         return SPEC.isLoaded() ? WIND_EFFECT.getAsBoolean() : WIND_EFFECT.getDefault();
     }
+
+    public static int verticalSimulationDistance() {
+        return SPEC.isLoaded() ? VERTICAL_SIMULATION_DISTANCE.getAsInt() : 16;
+    }
+
+    public static boolean cubicDiskStorage() { return SPEC.isLoaded() && CUBIC_DISK_STORAGE.getAsBoolean(); }
+    public static boolean cubeLoading() { return SPEC.isLoaded() && CUBE_LOADING.getAsBoolean(); }
+    public static int residentCubes() { return SPEC.isLoaded() ? RESIDENT_CUBES.getAsInt() : 4096; }
+    public static boolean cubeStreaming() { return SPEC.isLoaded() && CUBE_STREAMING.getAsBoolean(); }
+    public static int cubeStreamRadius() { return SPEC.isLoaded() ? CUBE_STREAM_RADIUS.getAsInt() : 34; }
 }

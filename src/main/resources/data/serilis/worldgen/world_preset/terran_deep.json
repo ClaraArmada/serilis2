@@ -1,0 +1,45 @@
+{
+  "dimensions": {
+    "minecraft:overworld": {
+      "type": "serilis:terran_deep",
+      "generator": {
+        "type": "serilis:terran",
+        "biome_source": {
+          "type": "minecraft:multi_noise",
+          "preset": "minecraft:overworld"
+        },
+        "sea_level": 63,
+        "min_y": -2032,
+        "height": 4064,
+        "vertical_scale": 4.0,
+        "generator_revision": 2,
+        "world": {
+          "projection": "equirectangular",
+          "width": 32768,
+          "aspect_ratio": 2.0
+        }
+      }
+    },
+    "minecraft:the_end": {
+      "type": "minecraft:the_end",
+      "generator": {
+        "type": "minecraft:noise",
+        "biome_source": {
+          "type": "minecraft:the_end"
+        },
+        "settings": "minecraft:end"
+      }
+    },
+    "minecraft:the_nether": {
+      "type": "minecraft:the_nether",
+      "generator": {
+        "type": "minecraft:noise",
+        "biome_source": {
+          "type": "minecraft:multi_noise",
+          "preset": "minecraft:nether"
+        },
+        "settings": "minecraft:nether"
+      }
+    }
+  }
+}

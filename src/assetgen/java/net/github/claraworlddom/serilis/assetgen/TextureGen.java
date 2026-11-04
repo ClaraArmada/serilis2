@@ -99,6 +99,10 @@ final class TextureGen {
             case CONGLOMERATE -> recipe(Fabric.CLASTIC, 1, 6, 0, 0, 0.5, 0, 0, ph(0x9A8C76, 1));
             case ROCK_SALT -> recipe(Fabric.CRYSTALLINE, 3, 6, 0, 0, 0, 0, 0, ph(0xE2CFC6, 0.6), ph(0xD6C2B9, 0.3), ph(0xEADDD6, 0.1));
             case COAL -> recipe(Fabric.BEDDED, 1, 8, 3, 0.2, 0.025, 0x4C4C55, 0, ph(0x26252C, 1));
+            case ANTHRACITE -> recipe(Fabric.FOLIATED, 1, 6, 2, 0.4, 0.08, 0x666876, 0, ph(0x202229, 1));
+            case GRAPHITE -> recipe(Fabric.FOLIATED, 1, 7, 2, 0.6, 0.12, 0x777B82, 0, ph(0x3D4148, 1));
+            case AMPHIBOLITE -> recipe(Fabric.FOLIATED, 1, 7, 3, 1.2, 0.04, 0x858D82, 0,
+                    ph(0x37473F, 0.65), ph(0x566159, 0.35));
             // metamorphic: foliation or recrystallised grains
             case SLATE -> recipe(Fabric.FOLIATED, 1, 6, 2, 0.4, 0, 0, 0, ph(0x4E545C, 0.7), ph(0x464B53, 0.3));
             case PHYLLITE -> recipe(Fabric.FOLIATED, 1, 7, 2, 1.2, 0.06, 0x8C9294, 0, ph(0x6A6F68, 0.7), ph(0x5D625C, 0.3));
@@ -115,6 +119,10 @@ final class TextureGen {
             case ANDESITE -> recipe(Fabric.APHANITIC, 1, 7, 0, 0, 0.03, 0x9C9A94, 0, ph(0x7C7B78, 1));
             case DACITE -> recipe(Fabric.APHANITIC, 1, 7, 0, 0, 0.05, 0xBDB8AF, 0, ph(0x9E9A94, 1));
             case RHYOLITE -> recipe(Fabric.FOLIATED, 1, 6, 3, 2.5, 0.03, 0xDDD2C6, 0, ph(0xBFA095, 0.6), ph(0xB09086, 0.4));
+            case PORPHYRY_COPPER -> recipe(Fabric.CRYSTALLINE, 2, 7, 0, 0, 0.12, 0x699785, 0.6,
+                    ph(0xA89381, 0.65), ph(0xAC7449, 0.2), ph(0x657D68, 0.15));
+            case BANDED_IRON -> recipe(Fabric.BEDDED, 1, 11, 2, 0.35, 0.03, 0xAAA29B, 0,
+                    ph(0x914F3E, 0.55), ph(0x49494B, 0.45));
         };
     }
 

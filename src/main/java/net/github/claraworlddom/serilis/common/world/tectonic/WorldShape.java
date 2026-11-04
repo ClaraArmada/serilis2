@@ -13,6 +13,13 @@ package net.github.claraworlddom.serilis.common.world.tectonic;
 public record WorldShape(Projection projection, int width, double aspectRatio) {
     public static final WorldShape UNBOUNDED = new WorldShape(Projection.FLAT, 0, 1);
 
+    /** World creation uses a complete 2:1 planet; old projection/aspect settings remain readable in saves. */
+    public static WorldShape planet(int circumference) {
+        if (circumference < 4096 || circumference > WorldScales.EARTH_WIDTH || circumference % 32 != 0)
+            throw new IllegalArgumentException("Circumference must be 4096–40000000 blocks, in multiples of 32");
+        return new WorldShape(Projection.EQUIRECTANGULAR, circumference, 2);
+    }
+
     public enum Projection {
         /** A plain plane: no distortion. */
         FLAT,
@@ -26,7 +33,9 @@ public record WorldShape(Projection projection, int width, double aspectRatio) {
         if (width < 0 || (width == 0 && projection != Projection.FLAT)) {
             throw new IllegalArgumentException("width must be positive" + (projection == Projection.FLAT ? " or 0 (unbounded)" : ""));
         }
-        if (!(aspectRatio > 0)) throw new IllegalArgumentException("aspect ratio must be positive");
+        if (!(aspectRatio > 0) || !Double.isFinite(aspectRatio)) throw new IllegalArgumentException("aspect ratio must be finite and positive");
+        if (width > 59_999_968 || (width > 0 && (width / aspectRatio > 59_999_968 || Math.round(width / aspectRatio) < 1)))
+            throw new IllegalArgumentException("map dimensions exceed Minecraft's coordinate range");
     }
 
     public boolean bounded() {

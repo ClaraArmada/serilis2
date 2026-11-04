@@ -83,7 +83,7 @@ class TerrainConsistencyTest {
     }
 
     @Test
-    void groundIsSolidUnderTheSurface() {
+    void surfaceIsSealedAndCavesStayInSolubleRock() {
         TerrainSections sections = TestWorlds.planet();
         Random random = new Random(2);
         for (int i = 0; i < 60; i++) {
@@ -91,7 +91,10 @@ class TerrainConsistencyTest {
             ColumnProfile column = sections.column(x, z);
             int h = column.height();
             for (int y = h - 40; y < h - 6; y++) {
-                assertTrue(TerrainSections.Material.kind(column.material(y)).solid(), "hole under the ground at " + x + ", " + y + ", " + z);
+                if (!TerrainSections.Material.kind(column.material(y)).solid()) {
+                    assertTrue(net.github.claraworlddom.serilis.common.world.geology.RockType.byIndex(column.rockAt(y)).soluble());
+                    assertTrue(y <= h - SolubleCaves.ROOF, "cave broke through the surface at " + x + ", " + y + ", " + z);
+                }
             }
             if (column.hasWater()) {
                 // above the ground (and its bed layers) up to the surface: water, or ice formed on it

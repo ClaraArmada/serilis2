@@ -1,0 +1,12 @@
+// Explicit opt-in client validation. Tool classes are excluded from ordinary builds.
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    root.sourceSets.main.java.srcDir(root.file('tools/client'))
+    root.neoForge.runs.client {
+        gameDirectory = root.file('build/reports/engine-2026-10-27/client')
+        systemProperty 'serilis.engineSmoke', root.file('build/reports/engine-2026-10-27').absolutePath
+        systemProperty 'serilis.engineSmokeWorld', root.findProperty('engineSmokeWorld') ?: ''
+        jvmArgument '-Xmx3g'
+        jvmArgument '-XX:StartFlightRecording=filename=engine-smoke.jfr,settings=profile,dumponexit=true'
+    }
+}

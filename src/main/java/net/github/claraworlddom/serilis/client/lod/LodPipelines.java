@@ -17,13 +17,13 @@ import net.minecraft.resources.Identifier;
 import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 
 /**
- * Render pipelines for distant terrain: packed vertices (three uints, see
+ * Render pipelines for distant terrain: packed vertices (four uints, see
  * {@link net.github.claraworlddom.serilis.common.world.lod.LodMesh}) plus a per-tile instance (origin and scale), drawn
  * as quads with indirect multi-draws; one opaque pipeline, one blended for water.
  */
 public final class LodPipelines {
     /** Per vertex: the packed vertex. */
-    public static final VertexFormat VERTEX = VertexFormat.builder(0).addAttribute("Packed", GpuFormat.RGB32_UINT).build();
+    public static final VertexFormat VERTEX = VertexFormat.builder(0).addAttribute("Packed", GpuFormat.RGBA32_UINT).build();
     /**
      * Per tile (instance): the tile's border corner in blocks (y unused); block size per mesh unit, and its cross-fade:
      * 0 none, +d fading out by distance d (the last blocky level), -d fading in by d (the smooth tile over it).
@@ -37,6 +37,7 @@ public final class LodPipelines {
     private static final BindGroupLayout LOD = BindGroupLayout.builder()
             .withUniform("LodUniform", UniformType.UNIFORM_BUFFER)
             .withUniform("LodMask", UniformType.COMBINED_IMAGE_SAMPLER)
+            .withUniform("NativeDepth", UniformType.COMBINED_IMAGE_SAMPLER)
             .withUniform("LodMaterials", UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_UINT)
             .build();
 
@@ -61,6 +62,8 @@ public final class LodPipelines {
     public static final RenderPipeline WATER = RenderPipeline.builder(SNIPPET)
             .withLocation(id("pipeline/lod_water"))
             .withShaderDefine("WATER")
+            .withShaderDefine("WATER_SURFACE_OFFSET",(float)(8.0 / 9.0 - 0.75))
+            .withCull(false)
             .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
             .build();

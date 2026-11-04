@@ -2,6 +2,8 @@ package net.github.claraworlddom.serilis.mixin.wrap;
 
 import net.github.claraworlddom.serilis.common.world.wrap.ServerWrap;
 import net.github.claraworlddom.serilis.common.world.wrap.WorldWrap;
+import net.minecraft.world.level.ChunkPos;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -17,6 +19,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(ServerLevel.class)
 public abstract class ServerLevelWrapMixin {
+    /** Login waits for entities in a square around spawn; its seam-side keys must match canonical entity storage. */
+    @ModifyVariable(method = "areEntitiesLoaded", at = @At("HEAD"), argsOnly = true)
+    private long serilis$canonicalEntityLoad(long key) {
+        int width = WorldWrap.width((ServerLevel) (Object) this);
+        return width == 0 ? key : ChunkPos.pack(WorldWrap.wrapChunk(ChunkPos.getX(key), width), ChunkPos.getZ(key));
+    }
+
     @Inject(method = "<init>", at = @At("TAIL"))
     private void serilis$initWrap(CallbackInfo ci) {
         ServerWrap.init((ServerLevel) (Object) this);

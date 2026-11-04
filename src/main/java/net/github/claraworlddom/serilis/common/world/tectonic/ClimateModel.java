@@ -54,14 +54,25 @@ public final class ClimateModel {
     private final WorldShape shape;
     private final int seaLevel;
     private final TerrainNoise noise;
-    private final LossyCache<Wind> winds = new LossyCache<>(1 << 12, (x, unused, z) -> computeWind(x, z));
-    private final LossyCache<Double> humidities = new LossyCache<>(1 << 12, (x, unused, z) -> computeHumidity(x, z));
+    private final LossyCache<Wind> winds;
+    private final LossyCache<Double> humidities;
 
     public ClimateModel(TectonicTerrain terrain, int seaLevel) {
+        this(terrain, seaLevel, 1 << 12, 1);
+    }
+
+    /** Preview-only cache sizing. Values and climate equations are identical to the ordinary model. */
+    public ClimateModel(TectonicTerrain terrain, int seaLevel, int cacheCells) {
+        this(terrain, seaLevel, cacheCells, 4);
+    }
+
+    private ClimateModel(TectonicTerrain terrain, int seaLevel, int cacheCells, int ways) {
         this.terrain = terrain;
         this.shape = terrain.shape();
         this.seaLevel = seaLevel;
         this.noise = new TerrainNoise(terrain.seed() ^ 0x5DEECE66DL);
+        winds = new LossyCache<>(cacheCells, (x, unused, z) -> computeWind(x, z), ways);
+        humidities = new LossyCache<>(cacheCells, (x, unused, z) -> computeHumidity(x, z), ways);
     }
 
     public TectonicTerrain terrain() {

@@ -8,6 +8,8 @@ import net.github.claraworlddom.serilis.common.world.tectonic.TerrainSections.Ma
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.IntUnaryOperator;
+import java.util.function.BooleanSupplier;
+import java.util.concurrent.CancellationException;
 
 /**
  * Fills LoD tiles straight from the terrain functions, without generating any chunks (the advantage of a world made
@@ -44,20 +46,26 @@ public final class TerrainLodSampler {
 
     /** Fills every cell of the tile at {@code level}, {@code (tileX, tileZ)} (canonical coordinates), border included. */
     public void fill(LodColumns c, int tileX, int tileZ) {
+        fill(c, tileX, tileZ, () -> false);
+    }
+
+    public void fill(LodColumns c, int tileX, int tileZ, BooleanSupplier cancelled) {
         int cell = c.cellSize();
         int originX = tileX * LodTile.span(c.level), originZ = tileZ * LodTile.span(c.level);
         if (cell <= EXACT_CELL) {
-            fillExact(c, originX, originZ, cell);
+            fillExact(c, originX, originZ, cell, cancelled);
         } else {
-            fillSampled(c, originX, originZ, cell);
+            fillSampled(c, originX, originZ, cell, cancelled);
         }
     }
 
-    private void fillExact(LodColumns c, int originX, int originZ, int cell) {
+    private void fillExact(LodColumns c, int originX, int originZ, int cell, BooleanSupplier cancelled) {
         Map<Long, TerrainSections.Footprint> footprints = new HashMap<>();
         for (int z = -LodTile.BORDER; z < LodTile.CELLS + LodTile.BORDER; z++) {
+            if (cancelled.getAsBoolean()) throw new CancellationException();
             for (int x = -LodTile.BORDER; x < LodTile.CELLS + LodTile.BORDER; x++) {
                 int bx = originX + x * cell + cell / 2, bz = originZ + z * cell + cell / 2;
+                bx = terrain.terrain().shape().canonicalX(bx);
                 int sx = Math.floorDiv(bx, TerrainSections.SIZE), sz = Math.floorDiv(bz, TerrainSections.SIZE);
                 TerrainSections.Footprint footprint = footprints.computeIfAbsent(((long) sx << 32) | (sz & 0xFFFFFFFFL),
                         k -> terrain.footprint(sx, sz));
@@ -67,14 +75,16 @@ public final class TerrainLodSampler {
         }
     }
 
-    private void fillSampled(LodColumns c, int originX, int originZ, int cell) {
+    private void fillSampled(LodColumns c, int originX, int originZ, int cell, BooleanSupplier cancelled) {
         TectonicTerrain tectonic = terrain.terrain();
         int side = LodTile.SIDE;
         // materials on every other cell (the even ones), each shared with the cells up to one step east and south
         ColumnProfile[] donors = new ColumnProfile[(side / 2 + 1) * (side / 2 + 1)];
         for (int z = -LodTile.BORDER; z < LodTile.CELLS + LodTile.BORDER; z++) {
+            if (cancelled.getAsBoolean()) throw new CancellationException();
             for (int x = -LodTile.BORDER; x < LodTile.CELLS + LodTile.BORDER; x++) {
                 double bx = originX + (x + 0.5) * cell, bz = originZ + (z + 0.5) * cell;
+                bx = tectonic.shape().canonicalX((int) Math.floor(bx));
                 int at = LodColumns.cell(x, z);
                 if (!tectonic.shape().contains((int) Math.floor(bx), (int) Math.floor(bz))) {
                     c.clear(at);
@@ -87,8 +97,9 @@ public final class TerrainLodSampler {
                 if (donor == null) {
                     // the donor sits on the even cell of the pair, with its own height and water
                     double ex = originX + (dx * 2 - LodTile.BORDER + 0.5) * cell, ez = originZ + (dz * 2 - LodTile.BORDER + 0.5) * cell;
+                    ex = tectonic.shape().canonicalX((int) Math.floor(ex));
                     int[] own = ex == bx && ez == bz ? column : tectonic.lodColumnAt(ex, ez);
-                    donor = donors[di] = terrain.profile(ex, ez, own[0], own[1]);
+                    donor = donors[di] = terrain.profile(ex, ez, own[0], own[1], cell);
                 }
                 apply(c, at, donor, column[0], column[1]);
             }
@@ -123,7 +134,14 @@ public final class TerrainLodSampler {
             return;
         }
         int sideMaterial = profile.material(profile.height() - SIDE_DEPTH);
-        c.addSpan(at, top + shift, LodColumns.DEEP, palette.applyAsInt(topMaterial), palette.applyAsInt(sideMaterial), LodColumns.SKY);
+        c.addSpan(at, top + shift, LodColumns.DEEP, palette.applyAsInt(topMaterial), palette.applyAsInt(sideMaterial),
+                submergedLight(top + shift, waterLevel));
         if (waterLevel != TectonicTerrain.NO_WATER && waterLevel > height) c.setWater(at, waterLevel, water);
+    }
+
+    /** Water removes a skylight level per block; a deep bed must not glow with surface daylight. */
+    static int submergedLight(int ground, int waterLevel) {
+        long depth = Math.max(0L,(long)waterLevel-ground);
+        return (15-(int)Math.min(15,depth)) << 4;
     }
 }

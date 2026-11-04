@@ -42,31 +42,6 @@ public final class ItemEventHandler {
 
     //////////////////////////////////////
 
-    @SubscribeEvent
-    public static void onBlockClicked(PlayerInteractEvent.RightClickBlock event) {
-        if (event.getLevel().isClientSide()) return;
-
-        // WATTLE AND DAUB
-        /*
-        if (blockState.getBlock() == SerilisItems.WATTLE.get()) {
-            Item heldItem = event.getItemStack().getItem();
-            Level world = event.getLevel();
-
-            if (heldItem == ItemInit.DAUB.get()) {
-                BlockState newBlockState = BlockInit.WATTLE_AND_DAUB.get().defaultBlockState();
-                world.setBlockAndUpdate(event.getPos(), newBlockState);
-                ItemStack stack = event.getItemStack();
-                stack.shrink(1);
-
-                world.playSound(null, blockPos, SoundEvents.MUD_PLACE, SoundSource.BLOCKS, 1.0f, 1.0f);
-            }
-        }
-
-        */
-    }
-
-    //////////////////////////////////////
-
     // KNAPPING: right click while holding `consumed` in one hand and `tool` in the other
     private record KnappingRecipe(Supplier<? extends Item> consumed, Supplier<? extends Item> tool, List<Supplier<ItemStack>> results) {
         @Nullable InteractionHand consumedHand(Player player) {

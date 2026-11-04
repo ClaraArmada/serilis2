@@ -13,10 +13,11 @@ public final class SerilisNetwork {
     @SubscribeEvent
     public static void register(RegisterPayloadHandlersEvent event) {
         // optional: clients without the mod can still join; client handlers are registered in client code
-        event.registrar("1").optional()
+        event.registrar("2").optional()
                 .playToClient(WindPayload.TYPE, WindPayload.STREAM_CODEC)
                 .playToClient(WorldWrapPayload.TYPE, WorldWrapPayload.STREAM_CODEC)
                 .playToClient(GeoProbePayload.TYPE, GeoProbePayload.STREAM_CODEC)
+                .playToClient(CubeSectionPayload.TYPE, CubeSectionPayload.STREAM_CODEC)
                 .playToClient(TerrainParamsPayload.TYPE, TerrainParamsPayload.STREAM_CODEC);
     }
 }

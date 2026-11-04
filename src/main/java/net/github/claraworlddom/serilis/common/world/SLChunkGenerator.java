@@ -6,6 +6,8 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.github.claraworlddom.serilis.Serilis;
 import net.github.claraworlddom.serilis.common.SerilisConfig;
+import net.github.claraworlddom.serilis.common.world.cubic.CubeResidency;
+import net.github.claraworlddom.serilis.common.world.cubic.CubeSection;
 import net.github.claraworlddom.serilis.common.blocks.HorizontalShapeBlock;
 import net.github.claraworlddom.serilis.common.blocks.SerilisBlocks;
 import net.github.claraworlddom.serilis.common.world.geology.RockType;
@@ -17,6 +19,7 @@ import net.github.claraworlddom.serilis.common.world.tectonic.ColumnProfile;
 import net.github.claraworlddom.serilis.common.world.tectonic.TectonicTerrain;
 import net.github.claraworlddom.serilis.common.world.tectonic.TerrainSections;
 import net.github.claraworlddom.serilis.common.world.tectonic.WorldShape;
+import net.github.claraworlddom.serilis.common.world.tectonic.SpawnSearch;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
@@ -99,7 +102,8 @@ public class SLChunkGenerator extends ChunkGenerator {
             Codec.intRange(16, DimensionType.Y_SIZE).optionalFieldOf("height", 384).forGetter(c -> c.height),
             Codec.doubleRange(0.1, 16).optionalFieldOf("vertical_scale", 1.0).forGetter(c -> c.verticalScale),
             Codec.doubleRange(0, 2).optionalFieldOf("erosion_strength", 1.0).forGetter(c -> c.erosionStrength),
-            WORLD_SHAPE_CODEC.optionalFieldOf("world", WorldShape.UNBOUNDED).forGetter(c -> c.shape)
+            WORLD_SHAPE_CODEC.optionalFieldOf("world", WorldShape.UNBOUNDED).forGetter(c -> c.shape),
+            Codec.intRange(0, 2).optionalFieldOf("generator_revision", 0).forGetter(c -> c.generationRevision)
     ).apply(instance, instance.stable(SLChunkGenerator::new)));
 
     private static final Identifier TERRAIN_RANDOM = Identifier.fromNamespaceAndPath(Serilis.MODID, "terrain");
@@ -114,17 +118,26 @@ public class SLChunkGenerator extends ChunkGenerator {
     private final double verticalScale;
     private final double erosionStrength;
     private final WorldShape shape;
-    // built lazily for the world seed; racing threads may build it twice, which is harmless
+    private final int generationRevision;
+    // Built once per seed; parallel first-chunk requests share routing and cache initialization.
     private volatile @Nullable TerrainSections terrain;
 
     public SLChunkGenerator(BiomeSource biomeSource, int seaLevel, int minY, int height, double verticalScale, double erosionStrength, WorldShape shape) {
+        this(biomeSource, seaLevel, minY, height, verticalScale, erosionStrength, shape, 1);
+    }
+
+    public SLChunkGenerator(BiomeSource biomeSource, int seaLevel, int minY, int height, double verticalScale, double erosionStrength, WorldShape shape, int generationRevision) {
         super(biomeSource);
+        if (height < 16 || height > DimensionType.Y_SIZE || (height & 15) != 0 || (minY & 15) != 0
+                || minY < DimensionType.MIN_Y || (long)minY + height > (long)DimensionType.MAX_Y + 1)
+            throw new IllegalArgumentException("Terran height exceeds the currently supported bounded coordinate format");
         this.seaLevel = seaLevel;
         this.minY = minY;
         this.height = height;
         this.verticalScale = verticalScale;
         this.erosionStrength = erosionStrength;
         this.shape = shape;
+        this.generationRevision = generationRevision;
     }
 
     @Override
@@ -134,6 +147,12 @@ public class SLChunkGenerator extends ChunkGenerator {
 
     public WorldShape shape() {
         return shape;
+    }
+
+    public int generationRevision() { return generationRevision; }
+
+    public SLChunkGenerator withShape(WorldShape shape) {
+        return new SLChunkGenerator(biomeSource, seaLevel, minY, height, verticalScale, erosionStrength, shape, generationRevision);
     }
 
     public double verticalScale() {
@@ -158,8 +177,16 @@ public class SLChunkGenerator extends ChunkGenerator {
         return createTerrain(terrainSeed(random));
     }
 
+    public TerrainSections terrainForSeed(HolderGetter<NormalNoise> noises, long worldSeed, int climateCacheCells, int caveCacheRegions) {
+        RandomState random = RandomState.create(noises, worldSeed, false, Blocks.STONE.defaultBlockState(), 63, NoiseRouterData.none());
+        TectonicTerrain terrain = new TectonicTerrain(terrainSeed(random), getSeaLevel(), shape, verticalScale, erosionStrength, 1, generationRevision);
+        ClimateModel climate = climateCacheCells == 0 ? new ClimateModel(terrain, getSeaLevel())
+                : new ClimateModel(terrain, getSeaLevel(), climateCacheCells);
+        return new TerrainSections(terrain, climate, getSeaLevel(), caveCacheRegions);
+    }
+
     private TerrainSections createTerrain(long terrainSeed) {
-        TectonicTerrain terrain = new TectonicTerrain(terrainSeed, getSeaLevel(), shape, verticalScale, erosionStrength);
+        TectonicTerrain terrain = new TectonicTerrain(terrainSeed, getSeaLevel(), shape, verticalScale, erosionStrength, 1, generationRevision);
         return new TerrainSections(terrain, new ClimateModel(terrain, getSeaLevel()), getSeaLevel());
     }
 
@@ -167,8 +194,10 @@ public class SLChunkGenerator extends ChunkGenerator {
         long seed = terrainSeed(random);
         TerrainSections current = this.terrain;
         if (current == null || current.terrain().seed() != seed) {
-            current = createTerrain(seed);
-            this.terrain = current;
+            synchronized (this) {
+                current = this.terrain;
+                if (current == null || current.terrain().seed() != seed) this.terrain = current = createTerrain(seed);
+            }
         }
         return current;
     }
@@ -190,6 +219,40 @@ public class SLChunkGenerator extends ChunkGenerator {
 
     // packed material id -> block state, filled on first use (blocks aren't registered when this class loads)
     private static volatile BlockState @Nullable [] blockTable;
+    private volatile CubeResidency cubeResidency;
+
+    public CubeResidency cubeResidency() {
+        CubeResidency current = cubeResidency;
+        if (current == null) synchronized (this) {
+            current = cubeResidency;
+            if (current == null) cubeResidency = current = new CubeResidency(SerilisConfig.residentCubes());
+        }
+        return current;
+    }
+
+    public String cubeFingerprint(RandomState random) {
+        // Existing revisions are save-format contracts for procedural cubes. Preserve their algorithms when adding
+        // a revision; changing an existing one requires materializing those cubes or an explicit migration.
+        return "terran:"+generationRevision+":"+terrainSeed(random)+":"+seaLevel+":"+shape.projection()+":"+shape.width()+":"
+                +Double.toHexString(shape.aspectRatio())+":"+Double.toHexString(verticalScale)+":"+Double.toHexString(erosionStrength);
+    }
+    public LevelChunkSection generateCube(RandomState random,net.github.claraworlddom.serilis.common.world.cubic.CubeRegionStore.Position pos,
+            net.minecraft.world.level.chunk.PalettedContainerRO<Holder<Biome>> biomes) {
+        TerrainSections terrain=terrain(random);
+        return fillSection(terrain,terrain.footprint(pos.x(),pos.z()),pos.y(),new LevelChunkSection(new PalettedContainer<>(AIR,BLOCK_STATES),biomes));
+    }
+    public Set<BlockState> cubePalette(RandomState random,net.github.claraworlddom.serilis.common.world.cubic.CubeRegionStore.Position pos) {
+        return possibleCubeBlocks(terrain(random).footprint(pos.x(),pos.z()),pos.y());
+    }
+
+    private static Set<BlockState> possibleCubeBlocks(TerrainSections.Footprint footprint,int sectionY) {
+        Set<BlockState> states=new java.util.HashSet<>();
+        int minY=sectionY*16;
+        for(int x=0;x<16;x++)for(int z=0;z<16;z++)footprint.column(x,z).anyMaterial(minY,minY+15,material->{
+            states.add(materialBlock(material)); return false;
+        });
+        return Set.copyOf(states);
+    }
 
     /** The block for a packed terrain material (see {@link TerrainSections.Material#with}). */
     public BlockState blockFor(int material) {
@@ -246,7 +309,20 @@ public class SLChunkGenerator extends ChunkGenerator {
             // the chunk is just a stack of sections here; each one is filled on its own
             LevelChunkSection[] sections = chunk.getSections();
             for (int index = 0; index < sections.length; index++) {
-                sections[index] = fillSection(terrain, footprint, chunk.getSectionYFromSectionIndex(index), sections[index]);
+                int sectionY = chunk.getSectionYFromSectionIndex(index);
+                if (SerilisConfig.cubeLoading() && terrain.uniformMaterial(footprint, sectionY) == TerrainSections.MIXED) {
+                    int sx = chunk.getPos().x(), sz = chunk.getPos().z();
+                    var possible=possibleCubeBlocks(footprint,sectionY);
+                    var cube = new CubeSection(cubeResidency(), sections[index].getBiomes(), biomes ->
+                            fillSection(terrain, terrain.footprint(sx, sz), sectionY,
+                                    new LevelChunkSection(new PalettedContainer<>(AIR, BLOCK_STATES), biomes)),
+                            predicate->possible.stream().anyMatch(predicate));
+                    if(SerilisConfig.cubicDiskStorage()) {
+                        var ref=cubeResidency().proceduralRecord(new net.github.claraworlddom.serilis.common.world.cubic.CubeRegionStore.Position(sx,sectionY,sz));
+                        if(ref!=null)cube.reuseRecord(ref);
+                    }
+                    sections[index]=cube;
+                } else sections[index] = fillSection(terrain, footprint, sectionY, sections[index]);
             }
             updateHeightmaps(chunk, terrain, footprint);
             return chunk;
@@ -276,16 +352,9 @@ public class SLChunkGenerator extends ChunkGenerator {
 
     private ChunkPos findSpawnOrigin(TerrainSections terrain) {
         TectonicTerrain tectonic = terrain.terrain();
-        int step = 256, maxRadius = shape.bounded() ? Math.max(shape.width(), shape.height()) / 2 : 16384;
-        for (int ring = 0; ring * step <= maxRadius; ring++) {
-            for (int i = -ring; i <= ring; i++) {
-                for (int j = -ring; j <= ring; j++) {
-                    if (Math.max(Math.abs(i), Math.abs(j)) != ring) continue; // only the ring's edge
-                    int x = i * step, z = j * step;
-                    if (isGoodSpawn(terrain, tectonic, x, z)) return new ChunkPos(x >> 4, z >> 4);
-                }
-            }
-        }
+        SpawnSearch.Point found = SpawnSearch.find(shape, (x,z) -> isGoodSpawn(terrain, tectonic, x, z));
+        if (found != null) return new ChunkPos(found.x() >> 4, found.z() >> 4);
+        Serilis.LOGGER.warn("No temperate dry spawn found within the bounded search; using Minecraft's fallback near the origin");
         return ChunkPos.ZERO;
     }
 

@@ -36,7 +36,13 @@ public enum RockType {
     BASALT(Category.EXTRUSIVE, false, SandType.BLACK, SoilParent.VOLCANIC),
     ANDESITE(Category.EXTRUSIVE, false, SandType.GREY, SoilParent.VOLCANIC),
     DACITE(Category.EXTRUSIVE, false, SandType.BROWN, SoilParent.VOLCANIC),
-    RHYOLITE(Category.EXTRUSIVE, true, SandType.PINK, SoilParent.SANDY);
+    RHYOLITE(Category.EXTRUSIVE, true, SandType.PINK, SoilParent.SANDY),
+    // ore-bearing rocks, appended to preserve packed runtime indices of the existing families
+    PORPHYRY_COPPER(Category.INTRUSIVE, false, SandType.GREEN, SoilParent.SANDY),
+    BANDED_IRON(Category.SEDIMENTARY, true, SandType.RED, SoilParent.CLAYEY),
+    ANTHRACITE(Category.METAMORPHIC, true, SandType.BLACK, SoilParent.LOAMY),
+    GRAPHITE(Category.METAMORPHIC, true, SandType.BLACK, SoilParent.SILTY),
+    AMPHIBOLITE(Category.METAMORPHIC, true, SandType.GREEN, SoilParent.VOLCANIC);
 
     public enum Category {
         SEDIMENTARY, METAMORPHIC, INTRUSIVE, EXTRUSIVE
@@ -99,6 +105,31 @@ public enum RockType {
         return soil;
     }
 
+    public boolean soluble() {
+        return this == LIMESTONE || this == CHALK || this == DOLOMITE || this == MARBLE || this == ROCK_SALT;
+    }
+
+    /** Qualitative intact-rock resistance for generation-time differential weathering, not measured strength. */
+    public double erosionResistance() {
+        return switch (this) {
+            case COAL, ANTHRACITE, GRAPHITE, CLAYSTONE, SHALE, ROCK_SALT -> 0.2;
+            case CHALK -> 0.35;
+            case SLATE, PHYLLITE, SCHIST, CONGLOMERATE -> 0.6;
+            case LIMESTONE, DOLOMITE, MARBLE, SANDSTONE, BANDED_IRON -> 0.75;
+            default -> 0.9;
+        };
+    }
+
+    /** Vanilla mining product where the rock is an ore body; other rocks keep their cobblestone drops. */
+    public String miningProduct() {
+        return switch (this) {
+            case COAL, ANTHRACITE -> "minecraft:coal";
+            case PORPHYRY_COPPER -> "minecraft:raw_copper";
+            case BANDED_IRON -> "minecraft:raw_iron";
+            default -> null;
+        };
+    }
+
     /**
      * This rock after metamorphism of the given grade (0 = none, 1 = low: slate, 2 = medium: phyllite, marble,
      * quartzite, 3 = high: schist and gneiss).
@@ -112,10 +143,11 @@ public enum RockType {
             case LIMESTONE, CHALK, DOLOMITE -> grade == 1 ? this : MARBLE;
             case SANDSTONE, CHERT -> grade == 1 ? this : QUARTZITE;
             case CONGLOMERATE -> grade == 1 ? this : grade == 2 ? QUARTZITE : GNEISS;
-            case COAL -> grade == 1 ? this : SCHIST; // coal seams are squeezed out at high grade
-            case ROCK_SALT -> grade == 1 ? this : MARBLE;
+            case COAL -> grade == 1 ? this : grade == 2 ? ANTHRACITE : GRAPHITE;
+            case ANTHRACITE -> grade >= 3 ? GRAPHITE : this;
+            case ROCK_SALT -> this; // halite flows/recrystallises; it does not become a carbonate
             case GRANITE, RHYOLITE, DACITE -> grade >= 3 ? GNEISS : this;
-            case BASALT, ANDESITE, GABBRO, DIORITE -> grade >= 3 ? SCHIST : this; // greenschist
+            case BASALT, ANDESITE, GABBRO, DIORITE -> grade >= 3 ? AMPHIBOLITE : this;
             default -> this;
         };
     }

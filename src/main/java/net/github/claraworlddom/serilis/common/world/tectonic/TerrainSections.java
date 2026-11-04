@@ -76,18 +76,28 @@ public final class TerrainSections {
     private final TectonicTerrain terrain;
     private final ClimateModel climate;
     private final Geology geology;
+    private final SolubleCaves caves;
     private final TerrainNoise soilNoise;
     /** How far (blocks) humidity lookups for the ground are displaced, to bend soil boundaries. */
     private static final double HUMIDITY_WARP = 120;
     private final LossyCache<double[]> humidityGrid = new LossyCache<>(1 << 14, (i, unused, j) -> new double[]{cellHumidity(i * 4.0, j * 4.0)});
     private final int seaLevel;
     private final LossyCache<Footprint> footprints = new LossyCache<>(1 << 10, (x, unused, z) -> computeFootprint(x, z));
+    private final LossyCache<LandformContext> landforms = new LossyCache<>(1 << 12, this::computeLandform);
+    private final LossyCache<int[]> landformHeights = new LossyCache<>(1 << 13, this::computeLandformHeight);
 
     public TerrainSections(TectonicTerrain terrain, ClimateModel climate, int seaLevel) {
+        this(terrain, climate, seaLevel, 0);
+    }
+
+    /** A bounded preview working set; zero retains the ordinary generation cache. */
+    public TerrainSections(TectonicTerrain terrain, ClimateModel climate, int seaLevel, int caveCacheRegions) {
         this.terrain = terrain;
         this.climate = climate;
         this.seaLevel = seaLevel;
         this.geology = new Geology(terrain, seaLevel);
+        this.caves = caveCacheRegions == 0 ? new SolubleCaves(terrain, climate, seaLevel, geology)
+                : new SolubleCaves(terrain, climate, seaLevel, geology, caveCacheRegions);
         this.soilNoise = new TerrainNoise(terrain.seed() ^ 0x3C6EF372FE94F82BL);
     }
 
@@ -108,32 +118,93 @@ public final class TerrainSections {
     /** The full profile of one column (terrain, rock, water and surface features). */
     public ColumnProfile column(int x, int z) {
         int[] c = terrain.columnAt(x, z);
-        double slope = Math.max(Math.abs(terrain.heightAt(x + 1, z) - terrain.heightAt(x - 1, z)),
-                Math.abs(terrain.heightAt(x, z + 1) - terrain.heightAt(x, z - 1))) / 2.0;
-        return profile(x, z, c[0], c[1], slope, terrain.shape().contains(x, z), SurfaceFeatures.ALL);
+        boolean onMap = terrain.shape().contains(x, z);
+        return profile(x, z, c[0], c[1], onMap, SurfaceFeatures.ALL, onMap ? landform(x, z, false) : null);
     }
 
-    /** A profile for a column whose height and water are already known (e.g. a preview sample: taken as flat). */
+    /**
+     * A profile for a column whose height and water are already known (preview, probe or distant terrain).
+     * Uses coarse landform derivatives; exact block generation goes through {@link #column} or {@link #footprint}.
+     */
     public ColumnProfile profile(double x, double z, int height, int waterLevel) {
-        return profile(x, z, height, waterLevel, 0, true, SurfaceFeatures.ALL);
+        return profile(x, z, height, waterLevel, 32);
     }
 
-    private ColumnProfile profile(double x, double z, int height, int waterLevel, double slope, boolean onMap,
-                                  List<SurfaceFeatures.Feature> features) {
-        ColumnProfile profile = new ColumnProfile(height, waterLevel, onMap, onMap ? geology.column(x, z, height) : null);
-        if (onMap && !features.isEmpty()) {
+    public ColumnProfile profile(double x, double z, int height, int waterLevel, double spacing) {
+        LandformContext context = landform(x, z, spacing);
+        return profile(x, z, height, waterLevel, true, SurfaceFeatures.ALL, context);
+    }
+
+    /** Fade derivative detail across near/distant sampling levels rather than switching snow rules at one boundary. */
+    public LandformContext landform(double x, double z, double spacing) {
+        double t = Math.clamp((spacing - 8) / 24, 0, 1);
+        if (t == 0) return landform(x, z, false);
+        if (t == 1) return landform(x, z, true);
+        t = t * t * (3 - 2 * t);
+        return LandformContext.lerp(t, landform(x, z, false), landform(x, z, true));
+    }
+
+    /** Smooth local shape on an 8-block grid (32 for distant terrain), shared by every surface feature. */
+    public LandformContext landform(double x, double z, boolean coarse) {
+        WorldShape shape = terrain.shape();
+        double step = shape.periodicCell(coarse ? 32 : 8);
+        double gx = x / step, gz = z / step;
+        int i = (int) Math.floor(gx), j = (int) Math.floor(gz), level = coarse ? 1 : 0;
+        LandformContext a = landforms.get(shape.wrapCellX(i, step), level, j);
+        LandformContext b = landforms.get(shape.wrapCellX(i + 1, step), level, j);
+        LandformContext c = landforms.get(shape.wrapCellX(i, step), level, j + 1);
+        LandformContext d = landforms.get(shape.wrapCellX(i + 1, step), level, j + 1);
+        return LandformContext.lerp(gz - j, LandformContext.lerp(gx - i, a, b), LandformContext.lerp(gx - i, c, d));
+    }
+
+    private LandformContext computeLandform(int i, int level, int j) {
+        double step = terrain.shape().periodicCell(level == 0 ? 8 : 32);
+        return LandformContext.sample((x, z) -> landformHeights.get(
+                        terrain.shape().wrapCellX((int) Math.round(x / step), step), level, (int) Math.round(z / step))[0],
+                i * step, j * step, step);
+    }
+
+    private int[] computeLandformHeight(int i, int level, int j) {
+        double step = terrain.shape().periodicCell(level == 0 ? 8 : 32);
+        return level == 0 ? terrain.columnAt(terrain.shape().canonicalX((int) Math.floor(i * step)), (int) Math.floor(j * step))
+                : terrain.lodColumnAt(i * step, j * step);
+    }
+
+    private ColumnProfile profile(double x, double z, int height, int waterLevel, boolean onMap,
+                                  List<SurfaceFeatures.Feature> features, LandformContext context) {
+        ColumnProfile profile = new ColumnProfile(height, waterLevel, onMap, onMap ? geology.column(x, z, height) : null, caves, x, z);
+        if (onMap && !profile.surfaceOpening() && !features.isEmpty()) {
             double temperature = climate.temperature(x, z, profile.topNonAirY());
-            SurfaceFeatures.Column column = surfaceColumn(x, z, profile, temperature, slope);
-            for (SurfaceFeatures.Feature feature : features) feature.apply(column);
+            SurfaceFeatures.Column column = surfaceColumn(x, z, profile, temperature, context);
+            for (SurfaceFeatures.Feature feature : features) applyFeature(feature, column);
         }
         return profile;
     }
 
-    private SurfaceFeatures.Column surfaceColumn(double x, double z, ColumnProfile profile, double temperature, double slope) {
+    private void applyFeature(SurfaceFeatures.Feature feature, SurfaceFeatures.Column column) {
+        if (feature == SurfaceFeatures.WATER_BEDS && column.sea()
+                && terrain.coasts().platform(column.x(), column.z(), column.profile().height())) return;
+        if (feature == SurfaceFeatures.GROUND && !column.profile().hasWater()
+                && terrain.glacialDebris(column.x(), column.z(), column.profile().height()) > 0.5) {
+            int gravel = Material.GRAVEL.with(column.surfaceRock().ordinal());
+            column.profile().cap(column.profile().height(), gravel, gravel);
+            // Earlier snow caps remain on top; moraine till replaces the ordinary soil cap.
+            return;
+        }
+        feature.apply(column);
+    }
+
+    private SurfaceFeatures.Column surfaceColumn(double x, double z, ColumnProfile profile, double temperature,
+                                                LandformContext context) {
         Hydrology water = terrain.hydrology();
         double ocean = water != null ? water.oceanWeight(x, z) : isSea(profile) ? 1 : 0;
+        Hydrology.WaterBody body = water != null ? water.waterBody(x, z, profile.hasWater(), profile.height())
+                : isSea(profile) ? Hydrology.WaterBody.SEA : Hydrology.WaterBody.LAND;
+        if (body == Hydrology.WaterBody.RIVER && profile.waterLevel() == seaLevel - 1
+                && terrain.coasts().platform(x, z, profile.height())) body = Hydrology.WaterBody.SEA;
         return new SurfaceFeatures.Column(profile, (int) Math.floor(x), (int) Math.floor(z), temperature, humidity(x, z),
-                slope, isSea(profile), ocean, seaLevel, terrain.verticalScale());
+                context.slope(), body == Hydrology.WaterBody.SEA, ocean, seaLevel, terrain.verticalScale(), context, body,
+                terrain.erosionPosition(x, z));
     }
 
     /** Humidity for the ground: {@link #cellHumidity} on a 4-block grid, interpolated (cheap, and every path agrees). */
@@ -215,19 +286,16 @@ public final class TerrainSections {
         ColumnProfile[] columns = new ColumnProfile[n];
         int lowest = Integer.MAX_VALUE, highest = Integer.MIN_VALUE, highestTop = Integer.MIN_VALUE, lowestWater = Integer.MAX_VALUE;
         int capBottom = Integer.MAX_VALUE, capTop = Integer.MIN_VALUE;
-        int[] ring = raw.ringHeights();
         for (int i = 0; i < n; i++) {
             int lx = i / SIZE, lz = i % SIZE, x = minX + lx, z = minZ + lz;
             int height = raw.heights()[i];
             ColumnProfile profile = new ColumnProfile(height, raw.waterLevels()[i], onMap[i],
-                    onMap[i] ? geology.column(x, z, height) : null);
+                    onMap[i] ? geology.column(x, z, height) : null, caves, x, z);
             columns[i] = profile;
             if (!onMap[i]) continue;
-            if (!valid.isEmpty()) {
-                int c = (lx + 1) * 18 + (lz + 1);
-                double slope = Math.max(Math.abs(ring[c + 18] - ring[c - 18]), Math.abs(ring[c + 1] - ring[c - 1])) / 2.0;
-                SurfaceFeatures.Column column = surfaceColumn(x, z, profile, temperature[i], slope);
-                for (SurfaceFeatures.Feature feature : valid) feature.apply(column);
+            if (!profile.surfaceOpening() && !valid.isEmpty()) {
+                SurfaceFeatures.Column column = surfaceColumn(x, z, profile, temperature[i], landform(x, z, false));
+                for (SurfaceFeatures.Feature feature : valid) applyFeature(feature, column);
             }
             lowest = Math.min(lowest, profile.height());
             highest = Math.max(highest, profile.height());
@@ -254,7 +322,7 @@ public final class TerrainSections {
             int rock = footprint.columns()[0].strata().uniformRock(minY, maxY);
             if (rock < 0) return MIXED;
             for (ColumnProfile column : footprint.columns()) {
-                if (column.strata().uniformRock(minY, maxY) != rock) return MIXED;
+                if (column.strata().uniformRock(minY, maxY) != rock || column.mayHaveCaves(minY, maxY, rock)) return MIXED;
             }
             return Material.ROCK.with(rock);
         }

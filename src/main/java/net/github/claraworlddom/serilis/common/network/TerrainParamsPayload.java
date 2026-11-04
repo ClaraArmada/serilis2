@@ -14,7 +14,7 @@ import net.minecraft.resources.Identifier;
  * with Serilis terrain, unless the server turns it off ({@code shareTerrainWithClients}).
  */
 public record TerrainParamsPayload(Identifier dimension, long terrainSeed, int seaLevel, WorldShape shape, double verticalScale,
-                                   double erosionStrength) implements CustomPacketPayload {
+                                   double erosionStrength, int generationRevision) implements CustomPacketPayload {
     public static final Type<TerrainParamsPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(Serilis.MODID, "terrain_params"));
     public static final StreamCodec<ByteBuf, TerrainParamsPayload> STREAM_CODEC = StreamCodec.of(TerrainParamsPayload::write, TerrainParamsPayload::read);
 
@@ -28,6 +28,7 @@ public record TerrainParamsPayload(Identifier dimension, long terrainSeed, int s
         out.writeDouble(p.shape.aspectRatio());
         out.writeDouble(p.verticalScale);
         out.writeDouble(p.erosionStrength);
+        out.writeVarInt(p.generationRevision);
     }
 
     private static TerrainParamsPayload read(ByteBuf buf) {
@@ -38,7 +39,7 @@ public record TerrainParamsPayload(Identifier dimension, long terrainSeed, int s
         WorldShape.Projection projection = WorldShape.Projection.values()[in.readVarInt()];
         int width = in.readVarInt();
         double aspect = in.readDouble();
-        return new TerrainParamsPayload(dimension, seed, seaLevel, new WorldShape(projection, width, aspect), in.readDouble(), in.readDouble());
+        return new TerrainParamsPayload(dimension, seed, seaLevel, new WorldShape(projection, width, aspect), in.readDouble(), in.readDouble(), in.readVarInt());
     }
 
     @Override

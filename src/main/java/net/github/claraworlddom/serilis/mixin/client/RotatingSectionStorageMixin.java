@@ -3,6 +3,7 @@ package net.github.claraworlddom.serilis.mixin.client;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.github.claraworlddom.serilis.client.SerilisClientConfig;
+import net.github.claraworlddom.serilis.common.world.cubic.SectionWindow;
 import net.minecraft.client.RotatingSectionStorage;
 import net.minecraft.core.SectionPos;
 import org.spongepowered.asm.mixin.Final;
@@ -47,9 +48,13 @@ public abstract class RotatingSectionStorageMixin<T extends RotatingSectionStora
     /** Lowest section y currently held. */
     @Unique
     private int serilis$windowMinY;
+    @Unique
+    private SectionWindow serilis$window;
 
     @Shadow
     public abstract void forEach(java.util.function.Consumer<? super T> action);
+    @Shadow
+    public abstract T getValue(int x, int y, int z);
 
     /** Allocates only the vertical window: the constructor is handed a smaller top. */
     @ModifyVariable(method = "<init>", at = @At("HEAD"), argsOnly = true, ordinal = 2)
@@ -91,18 +96,14 @@ public abstract class RotatingSectionStorageMixin<T extends RotatingSectionStora
         int half = (height - 1) / 2;
         int lowestY = Math.clamp(newCenter.y() - half, serilis$worldMinY, Math.max(serilis$worldMinY, serilis$worldMaxY - height + 1));
         serilis$windowMinY = lowestY;
-        int[] index = {0};
-        forEach(value -> {
-            // storage index = (z * height + y) * size + x, visited in order
-            int i = index[0]++;
-            int gridX = i % size, gridY = (i / size) % height, gridZ = i / (size * height);
-            int sectionX = lowestX + Math.floorMod(gridX - lowestX, size);
-            int sectionZ = lowestZ + Math.floorMod(gridZ - lowestZ, size);
-            int sectionY = lowestY + Math.floorMod(gridY - lowestY, height);
-            long node = SectionPos.asLong(sectionX, sectionY, sectionZ);
-            if (value.getSectionNode() != node) value.setSectionNode(node);
-        });
         centerSectionPos = newCenter;
+        SectionWindow next = new SectionWindow(lowestX, lowestY, lowestZ, size, height, size);
+        next.entering(serilis$window, (sx, sy, sz) -> {
+            T value = getValue(sx, sy, sz);
+            long node = SectionPos.asLong(sx, sy, sz);
+            if (value != null && value.getSectionNode() != node) value.setSectionNode(node);
+        });
+        serilis$window = next;
         cir.setReturnValue(true);
     }
 

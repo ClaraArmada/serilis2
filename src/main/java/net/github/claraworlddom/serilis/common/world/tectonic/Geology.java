@@ -26,12 +26,12 @@ import static net.github.claraworlddom.serilis.common.world.geology.RockType.*;
  *     <li><b>Oceanic crust</b>: a thin drape of chert (deep) or chalk over pillow basalt over gabbro, bare basalt at
  *     mid-ocean ridges, and folded mudstones in the accretionary wedge at trenches.</li>
  *     <li><b>Faults</b> offset the whole sequence up or down across sinuous lines (with larger throws near transform
- *     boundaries and rifts); the fault plane dips at 60° under the hanging wall (the raised side where plates
+ *     boundaries and rifts); the fault plane dips at 28–60° under the hanging wall (the raised side where plates
  *     converge, the dropped side in rifts), so the offset sequence lies over the other at depth.</li>
  *     <li><b>Contacts</b> between provinces are inclined too: each province has a stacking rank, and the contact
  *     between two dips under the higher-ranked one (steeply for close ranks, down to ~40°), so formations pass under
  *     their neighbours and crop out beyond them; <b>coal seams</b> run through clastic provinces; <b>salt</b> layers in some provinces
- *     rise into salt domes; plutons bake a rim of their host into marble or quartzite.</li>
+ *     rise into salt domes; finite pluton lenses bake their roofs and floors into marble or quartzite.</li>
  * </ul>
  * Smooth quantities come from a coarse cached lattice of {@link GeoSetting}s, interpolated; the province is the
  * terrain's own region cell, with its contacts warped further ({@link TectonicTerrain#provinceRegionAt}). Pure Java
@@ -60,19 +60,26 @@ public final class Geology {
      * column's frayed lookup point is within ~{@value} blocks of a corner's (grid spacing, warp change across it, jitter).
      */
     static final double PROVINCE_SAFE_MARGIN = 24;
-    /** Deeper than this below the surface, nobody looks: contacts and faults aren't followed further down. */
+    /** Effective contact migration saturates with depth, keeping regional searches bounded without truncating planes. */
     private static final double SPLICE_DEPTH = 320;
+    /** Invert the bounded migration coordinate: contacts approach the search limit only at infinite depth. */
+    static double contactDepth(double effectiveDepth) {
+        if (effectiveDepth >= SPLICE_DEPTH) return Double.POSITIVE_INFINITY;
+        return Math.max(0, effectiveDepth) / (1 - Math.max(0, effectiveDepth) / SPLICE_DEPTH);
+    }
     /** Cotangent of a contact's dip per unit of rank difference (a full rank apart: ~40 degrees). */
     private static final double CONTACT_SLOPE = 1.2;
     /** Columns this far (blocks, warped) from a province contact may have a neighbour's rocks under them. */
     static final double CONTACT_REACH = SPLICE_DEPTH * CONTACT_SLOPE * 1.3;
-    /** Fault planes dip at 60 degrees. */
-    private static final double FAULT_TAN = Math.tan(Math.toRadians(60));
+    /** Normal faults stay steep; collision belts flatten reverse faults into low-angle thrusts. */
+    static double faultDip(double collision, boolean reverse) {
+        return reverse ? 60 - 32 * Math.clamp(collision, 0, 1) : 60;
+    }
 
     /** Smooth noise fields (scales of 140+ blocks), evaluated on a {@value #FIELD_STEP}-block grid and interpolated. */
     static final int FIELD_STEP = 4;
     static final int F_GRADE = 0, F_FOLD = 1, F_DOME = 2, F_SILL = 3, F_FAULT_SIDE = 4, F_FAULT_SIZE = 5, F_PLUTON = 6,
-            F_DIKE_WOBBLE = 7, F_DIKE_GATE = 8, FIELDS = 9;
+            F_DIKE_WOBBLE = 7, F_DIKE_GATE = 8, F_SEDIMENT = 9, F_LOBE = 10, F_DEEP = 11, F_VEINS = 12, FIELDS = 13;
 
     public Geology(TectonicTerrain terrain, int seaLevel) {
         this.terrain = terrain;
@@ -101,6 +108,10 @@ public final class Geology {
         f[F_PLUTON] = noise.fbm(p, 900, 3, SALT_PLUTON) * 0.5 + 0.5;
         f[F_DIKE_WOBBLE] = noise.fbm(p, 600, 2, SALT_DIKE);
         f[F_DIKE_GATE] = noise.fbm(p, 180, 2, SALT_DIKE + 1);
+        f[F_SEDIMENT] = noise.fbm(p, 240, 3, 41);
+        f[F_LOBE] = noise.fbm(p, 130, 3, 42);
+        f[F_DEEP] = noise.fbm(p, 1100, 3, 43);
+        f[F_VEINS] = noise.fbm(p, 36, 2, 44);
         return f;
     }
 
@@ -202,7 +213,12 @@ public final class Geology {
      * @param thickness each unit's thickness at vertical scale 1, in blocks
      */
     record Province(Sequence sequence, boolean shield, RockType[] cover, double[] thickness, RockType basement,
-                    boolean coal, boolean salt, boolean dioriteArc, boolean chalkSea, double dikeAngle) {
+                    boolean coal, boolean salt, boolean dioriteArc, boolean chalkSea, double dikeAngle, History history) {
+    }
+
+    /** Qualitative past events, independent of today's climate and relief; not an absolute geological timescale. */
+    record History(boolean ancientChemicalBasin, double peatPreservation, int burialRank, double mineralizingPulse,
+                   double basementPhase) {
     }
 
     Province province(ProvinceRef ref) {
@@ -227,7 +243,9 @@ public final class Geology {
         boolean shield = region == RegionType.CONTINENTAL && roll(key, 1) < 0.16;
         return new Province(sequence, shield, cover, thickness, basement,
                 sequence != Sequence.MARINE && roll(key, 5) < 0.3, roll(key, 6) < 0.15, roll(key, 7) < 0.5,
-                roll(key, 9) < 0.45, roll(key, 8) * Math.PI);
+                roll(key, 9) < 0.45, roll(key, 8) * Math.PI,
+                new History(roll(key, 92) < 0.22, roll(key, 93), roll(key, 94) < 0.25 ? 2 : 1,
+                        roll(key, 95), roll(key, 96) * Math.PI * 2));
     }
 
     // ---------------------------------------------------------------- columns
@@ -264,8 +282,10 @@ public final class Geology {
             }
             if (next == null) break;
             depth = Math.max(depth, nextDepth);
+            double actualDepth = contactDepth(depth);
+            if (height - actualDepth < Integer.MIN_VALUE + 1.0) break;
             bodies[count] = next;
-            tops[count++] = depth;
+            tops[count++] = actualDepth;
             current = next;
             currentDistance = near.distance(next);
             currentRank = rank(TectonicTerrain.provinceKey(next));
@@ -297,8 +317,12 @@ public final class Geology {
             double gx = fields(x + 2, z)[F_FAULT_SIDE] - fields(x - 2, z)[F_FAULT_SIDE];
             double gz = fields(x, z + 2)[F_FAULT_SIDE] - fields(x, z - 2)[F_FAULT_SIDE];
             double gradient = Math.sqrt(gx * gx + gz * gz) / 4;
-            double depth = gradient > 0 ? Math.abs(side) / gradient * FAULT_TAN / steepness : Double.MAX_VALUE;
-            if (depth < SPLICE_DEPTH) return Strata.splice(own, continental(x, z, f, height, s, prov, -offset), (int) Math.floor(height - depth) + 1);
+            double depth = gradient > 0 ? Math.abs(side) / gradient * Math.tan(Math.toRadians(faultDip(s.collision(), reverse)))
+                    / steepness : Double.MAX_VALUE;
+            double actualDepth = contactDepth(depth);
+            if (height - actualDepth >= Integer.MIN_VALUE + 1.0) {
+                return Strata.splice(own, continental(x, z, f, height, s, prov, -offset), (int) Math.floor(height - actualDepth) + 1);
+            }
         }
         return own;
     }
@@ -331,16 +355,20 @@ public final class Geology {
         // the province's cover (thin on shields, gone at the ridge axis)
         double scale = prov.shield() ? 0.06 : 1;
         double saltTop = Double.NaN, saltBottom = Double.NaN;
-        double[] seams = new double[4];
+        double[] seams = new double[prov.cover().length];
+        double[] seamWidths = new double[seams.length];
         int seamCount = 0;
         for (int u = 0; u < prov.cover().length; u++) {
             double t = prov.thickness()[u] * thick * scale;
             RockType rock = prov.cover()[u];
-            if (prov.coal() && t > 10 && seamCount < seams.length - 1 && (rock == SHALE || rock == SANDSTONE || rock == CLAYSTONE)) {
-                seams[seamCount++] = cursor - t * 0.3;
-                seams[seamCount++] = cursor - t * 0.72;
+            // Peat accumulates at floodplain/lake-margin horizons, rather than twice inside every sandstone bed.
+            // The preserved wetland facies thins laterally to zero; subsequent folding moves the entire horizon.
+            double peat = prov.history().peatPreservation() + f[F_SEDIMENT] - 0.35 - 0.08 * u;
+            if (prov.coal() && t > 10 && peat > 0 && (rock == SHALE || rock == CLAYSTONE)) {
+                seams[seamCount] = cursor - t + 2 * thick;
+                seamWidths[seamCount++] = Math.min(3 * thick, peat * 5 * thick);
             }
-            cursor = unit(b, rock, t, cursor, top, s);
+            cursor = unit(b, rock, t, cursor, top, s, Formation.Origin.SEDIMENTARY, 20, 100 + u);
             if (prov.salt() && u == prov.cover().length - 2 && grade(s, top - cursor) <= 1) {
                 saltTop = cursor;
                 cursor = unit(b, ROCK_SALT, 9 * thick, cursor, top, s);
@@ -348,13 +376,27 @@ public final class Geology {
             }
         }
         double basementTop = cursor;
+        // An older chemical sedimentary package below the younger cover. Shields expose it; they do not create it.
+        if (prov.history().ancientChemicalBasin()) {
+            double facies = Math.clamp(0.6 + f[F_SEDIMENT], 0, 1);
+            for (int k = 0; k < 3; k++) {
+                cursor = unit(b, CHERT, (3 + k) * thick * facies, cursor, top, s, Formation.Origin.SEDIMENTARY, 10, 200);
+                cursor = unit(b, BANDED_IRON, (1.5 + k * 0.5) * thick * facies, cursor, top, s, Formation.Origin.SEDIMENTARY, 10, 200);
+            }
+        }
         RockType basement = s.collision() > 0.7 ? GNEISS : prov.basement();
-        b.rest(basement.metamorphosed(grade(s, 400 * thick)));
+        b.rest(basement.metamorphosed(grade(s, 400 * thick)), Formation.id(s.province().key(), Formation.Origin.BASEMENT, 1, 0));
+        basement(b, f, prov, cursor, false, s.province().key());
 
         // features painted over the layers, shallowest last
         for (int k = 0; k < seamCount; k++) {
             int seam = (int) Math.floor(seams[k]);
-            if (grade(s, top - seam) <= 1) b.paint(seam - (int) Math.round(1.5 * thick) + 1, seam, COAL);
+            int width = (int) Math.floor(seamWidths[k]);
+            if (width == 0) continue;
+            int rank = Math.max(prov.history().burialRank(), grade(s, top - seam));
+            b.alter(seam - width + 1, seam, COAL.metamorphosed(rank));
+            // Clastic incursions split thicker peat seams without turning them into uniform black slabs.
+            if (width >= 3 && f[F_SEDIMENT] > 0.1) b.alter(seam - 1, seam - 1, SHALE.metamorphosed(rank));
         }
         if (!Double.isNaN(saltTop)) {
             // salt rises in domes through the layers above it
@@ -362,12 +404,14 @@ public final class Geology {
             if (q > 0.3) {
                 double rise = (q - 0.3) / 0.4;
                 double domeTop = Math.min(saltTop + rise * (top - saltTop), top - 3 * thick);
-                b.paint((int) Math.floor(saltBottom), (int) Math.floor(domeTop), ROCK_SALT);
+                b.paint((int) Math.floor(saltBottom), (int) Math.floor(domeTop), ROCK_SALT,
+                        Formation.id(s.province().key(), Formation.Origin.SEDIMENTARY, 30, 400));
             }
         }
         if (s.rift() + s.hotspot() > 0.25 && f[F_SILL] > 0.05) {
             int sill = (int) Math.floor(TerrainNoise.lerp(0.45, top, basementTop));
-            b.paint(sill - (int) Math.round(3 * thick) + 1, sill, BASALT);
+            b.paint(sill - (int) Math.round(3 * thick) + 1, sill, BASALT,
+                    Formation.id(s.province().key(), Formation.Origin.INTRUSIVE, 45, 0));
         }
         pluton(b, f, s, prov, basementTop, top, false);
         dikes(b, x, z, f, s, prov, height, top);
@@ -391,7 +435,8 @@ public final class Geology {
         if (s.hotspot() > 0.2) cursor = unit(b, BASALT, s.hotspot() * 60 * thick, cursor, top, s);
         cursor = unit(b, BASALT, 28 * thick, cursor, top, s); // pillow lavas and sheeted dikes
         double gabbroTop = cursor;
-        b.rest(GABBRO.metamorphosed(grade(s, 300 * thick)));
+        b.rest(GABBRO.metamorphosed(grade(s, 300 * thick)), Formation.id(s.province().key(), Formation.Origin.BASEMENT, 1, 0));
+        basement(b, f, prov, gabbroTop, true, s.province().key());
         pluton(b, f, s, prov, gabbroTop, top, true);
         plugs(b, x, z, s, height, true);
         return b.build();
@@ -399,10 +444,51 @@ public final class Geology {
 
     /** Adds one unit of {@code thickness} below {@code cursor}, metamorphosed for its depth; returns its bottom. */
     private double unit(Strata.Builder b, RockType rock, double thickness, double cursor, double top, Setting s) {
+        boolean volcanic = rock == BASALT || rock == ANDESITE || rock == DACITE;
+        return unit(b, rock, thickness, cursor, top, s, volcanic ? Formation.Origin.VOLCANIC : Formation.Origin.SEDIMENTARY,
+                volcanic ? 40 : 25, rock.ordinal());
+    }
+
+    private double unit(Strata.Builder b, RockType rock, double thickness, double cursor, double top, Setting s,
+                        Formation.Origin origin, int order, int slot) {
         if (thickness < 0.5) return cursor;
         double bottom = cursor - thickness;
-        b.down(rock.metamorphosed(grade(s, top - (cursor + bottom) / 2)), (int) Math.floor(bottom) + 1);
+        b.down(rock.metamorphosed(grade(s, top - (cursor + bottom) / 2)), (int) Math.floor(bottom) + 1,
+                Formation.id(s.province().key(), origin, order, slot));
         return bottom;
+    }
+
+    /** Older folded mafic/metasedimentary bodies and younger granitoids within a basement complex.
+     * Only a handful of finite intervals are retained per column, however deep the playable world is. */
+    private void basement(Strata.Builder b, double[] f, Province prov, double top, boolean oceanic, long province) {
+        double phase = prov.history().basementPhase();
+        if (terrain.generationRevision() >= 2) {
+            // A deeper crustal domain, not more shallow sediment repeated downwards. Its folded contact follows the
+            // same structural fields as the basement bodies; old generator revisions retain their original sequence.
+            double contact = top - (650 + 160 * f[F_DEEP] + 80 * f[F_FOLD]) * thick;
+            RockType lower = oceanic ? GABBRO : GNEISS;
+            b.paint(Integer.MIN_VALUE, (int)Math.floor(contact), lower,
+                    Formation.id(province, Formation.Origin.BASEMENT, 20, 0));
+            for (int k=0;k<4;k++) {
+                double body = Math.sin(phase + k * 2.3 + f[F_DEEP] * (4+k)) + 0.3 * f[F_LOBE];
+                if (body < -0.35) continue;
+                double centre = contact - (160 + k * 220 + 90 * f[F_FOLD] + 50 * body) * thick;
+                double half = (24 + 55 * Math.sqrt(Math.max(0,body+0.35))) * thick;
+                RockType rock = k % 3 == 1 ? GRANITE : AMPHIBOLITE;
+                b.paint((int)Math.floor(centre-half),(int)Math.floor(centre+half),rock,
+                        Formation.id(province,Formation.Origin.BASEMENT,21+k,k));
+            }
+        }
+        for (int k = 0; k < 5; k++) {
+            double body = Math.sin(phase + k * 1.9 + f[F_DEEP] * (3 + k)) + 0.35 * f[F_LOBE];
+            if (body <= -0.65) continue;
+            double centre = top - (95 + k * 240 + 80 * f[F_FOLD] + 75 * body) * thick;
+            double half = 100 * Math.sqrt((body + 0.65) / 2) * thick;
+            RockType rock = oceanic ? (k % 2 == 0 ? AMPHIBOLITE : BASALT)
+                    : k % 3 == 0 ? AMPHIBOLITE : k % 3 == 1 ? GRANITE : SCHIST;
+            b.paint((int) Math.floor(centre - half), (int) Math.floor(Math.min(top - 1, centre + half)), rock,
+                    Formation.id(province, Formation.Origin.BASEMENT, 2 + k, k));
+        }
     }
 
     /** Accretionary wedge: thin, tightly folded slices of mudstone, sandstone and chert. */
@@ -437,22 +523,61 @@ public final class Geology {
      * Plutons: domes of granite (collision), diorite or granite (arcs) or gabbro (rifts, hotspots, oceans) rising out
      * of the basement, strong ones through the cover, with a baked rim of marble/quartzite/hornfels on top.
      */
-    private void pluton(Strata.Builder b, double[] f, Setting s, Province prov, double baseTop, double top, boolean oceanic) {
+    void pluton(Strata.Builder b, double[] f, Setting s, Province prov, double baseTop, double top, boolean oceanic) {
         double activity = Math.min(1, Math.max(s.arc(), s.collision()));
         double threshold = 0.74 - 0.16 * activity - 0.08 * Math.min(1, s.rift()) - 0.08 * Math.min(1, s.hotspot());
         double field = f[F_PLUTON];
         if (field <= threshold) return;
-        // a dome: buried in the basement where weak, breaking through the cover only near its crest
+        // A finite lens: roof and floor converge at the lateral edge, rather than a column extending to -infinity.
         double strength = Math.min(1, (field - threshold) / 0.12);
-        int dome = (int) Math.floor(baseTop - 40 * thick + strength * strength * (top - baseTop + 80 * thick));
+        double centre = baseTop - (35 + 18 * f[F_LOBE]) * thick;
+        double radius = Math.max(35 * thick, (top - baseTop + 100 * thick) * 0.7);
+        double halfHeight = radius * Math.sqrt(strength) * (1 + 0.3 * f[F_LOBE]);
+        int dome = (int) Math.floor(centre + halfHeight);
+        int floor = (int) Math.ceil(centre - halfHeight);
         RockType rock;
         if (oceanic || s.rift() + s.hotspot() > Math.max(s.arc(), s.collision())) rock = GABBRO;
         else if (s.arc() > s.collision()) rock = prov.dioriteArc() ? DIORITE : GRANITE;
         else rock = GRANITE;
         int aureole = (int) Math.round(4 * thick);
-        int host = b.rockAt(dome + aureole / 2 + 1);
-        b.paint(dome + 1, dome + aureole, RockType.byIndex(host).metamorphosed(2));
-        b.paint(Integer.MIN_VALUE, dome, rock);
+        bake(b, dome + 1, dome + aureole);
+        bake(b, floor - aureole, floor - 1);
+        long stock = Formation.id(s.province().key(), Formation.Origin.INTRUSIVE, 50, 0);
+        b.paint(floor, dome, rock, stock);
+        // A younger roof apophysis grows out of the parent stock along a coherent local structural field.
+        // Its thickness tapers to zero at the edge, so compound stocks do not acquire vertical cutoff walls.
+        double branch = Math.clamp((f[F_LOBE] - 0.08) / 0.45, 0, 1) * strength;
+        if (branch > 0) {
+            double half = radius * 0.45 * Math.sqrt(branch);
+            double branchCentre = centre + halfHeight * 0.82 + radius * 0.2 * f[F_FOLD];
+            int branchRoof = (int) Math.floor(branchCentre + half), branchFloor = (int) Math.ceil(branchCentre - half);
+            bake(b, branchRoof + 1, branchRoof + aureole);
+            bake(b, branchFloor - aureole, branchFloor - 1);
+            b.paint(branchFloor, branchRoof, rock, Formation.id(s.province().key(), Formation.Origin.INTRUSIVE, 51, 1));
+            dome = Math.max(dome, branchRoof);
+        }
+        if (!oceanic && rock != GABBRO && s.arc() > 0.3 && prov.history().mineralizingPulse() > 0.2) {
+            // A qualitative hydrothermal stockwork: mineralized fractures cross the upper stock and baked host.
+            // Coherent lateral fields and intersecting inclined fracture bands leave barren gaps, unlike a roof rind.
+            int lo = Math.max(floor, dome - (int) Math.round(32 * thick));
+            int hi = dome + (int) Math.round(10 * thick);
+            for (int y = lo; y <= hi; y++) {
+                double relative = (y - dome) / thick;
+                double envelope = Math.clamp(1 - Math.abs(relative + 8) / 27, 0, 1);
+                double fracture = Math.min(Math.abs(Math.sin(relative * 0.55 + f[F_VEINS] * 17)),
+                        Math.abs(Math.sin(relative * 0.31 - f[F_LOBE] * 23)));
+                if (fracture < envelope * 0.28 && f[F_VEINS] + envelope * 0.45 > -0.1)
+                    b.paint(y, y, PORPHYRY_COPPER, Formation.id(s.province().key(), Formation.Origin.MINERALIZED, 60, 0));
+            }
+        }
+    }
+
+    private void bake(Strata.Builder b, int bottom, int top) {
+        for (int y = bottom; y <= top; y++) {
+            RockType host = RockType.byIndex(b.rockAt(y));
+            RockType baked = host.metamorphosed(2);
+            if (host != baked) b.alter(y, y, baked);
+        }
     }
 
     /** Swarms of thin basalt dikes, parallel within a province; some reach the surface. */
@@ -477,7 +602,8 @@ public final class Geology {
         // dikes come in segments a few hundred blocks long, not endless lines
         if (f[F_DIKE_GATE] < 0.15) return;
         int dikeTop = TerrainNoise.unit(TerrainNoise.mix(h + 2)) < 0.3 ? height : (int) Math.floor(top - 20 * thick);
-        b.paint(Integer.MIN_VALUE, dikeTop, s.arc() > 0.3 ? ANDESITE : BASALT);
+        b.paint(Integer.MIN_VALUE, dikeTop, s.arc() > 0.3 ? ANDESITE : BASALT,
+                Formation.id(s.province().key(), Formation.Origin.INTRUSIVE, 70, 0));
     }
 
     /** Volcanic necks over arcs and hotspots: round plugs of lava rock that reach the surface. */
@@ -493,9 +619,13 @@ public final class Geology {
                 double px = (cx + dx + TerrainNoise.unit(TerrainNoise.mix(h + 1))) * cellX;
                 double pz = (cz + dz + TerrainNoise.unit(TerrainNoise.mix(h + 2))) * PLUG_CELL;
                 double radius = 6 + 10 * TerrainNoise.unit(TerrainNoise.mix(h + 3));
-                if ((x - px) * (x - px) + (z - pz) * (z - pz) > radius * radius) continue;
+                double angle = TerrainNoise.unit(TerrainNoise.mix(h + 4)) * Math.PI * 2;
+                double rx = (x - px) * Math.cos(angle) + (z - pz) * Math.sin(angle);
+                double rz = -(x - px) * Math.sin(angle) + (z - pz) * Math.cos(angle);
+                double lobes = 1 + 0.16 * Math.sin(Math.atan2(rz, rx) * 3 + angle);
+                if (rx * rx / 1.6 + rz * rz * 1.6 > radius * radius * lobes * lobes) continue;
                 RockType rock = s.hotspot() > s.arc() || oceanic ? BASALT : s.arc() > 0.6 ? DACITE : ANDESITE;
-                b.paint(Integer.MIN_VALUE, height, rock);
+                b.paint(Integer.MIN_VALUE, height, rock, Formation.id(h, Formation.Origin.VOLCANIC, 80, 0));
                 return;
             }
         }

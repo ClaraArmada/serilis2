@@ -12,7 +12,7 @@ public final class LodColumns {
     public static final int MAX_SPANS = 4;
     public static final int NONE = Integer.MIN_VALUE;
     /** The bottom of a span that reaches down to the bottom of the world. */
-    public static final int DEEP = -1_000_000;
+    public static final int DEEP = Integer.MIN_VALUE + 1;
     /** Light of a column open to the sky in daylight, with no block light: sky 15, block 0. */
     public static final int SKY = 15 << 4;
 

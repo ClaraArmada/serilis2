@@ -15,8 +15,9 @@ import java.util.function.DoubleBinaryOperator;
  *     every land cell gets a downhill path to the sea and every depression is filled to its spill height.</li>
  *     <li><b>Lakes</b> fill depressions. In wet climates they rise to the spill height (which can be far above sea level)
  *     and overflow into a river; in dry ones they stay lower and keep their water (endorheic basins, which may sit
- *     below sea level), and their outflow river disappears.</li>
- *     <li><b>Rivers</b> follow the routed flow: cells with enough (rain-weighted) upstream area become segments.</li>
+ *     below sea level), and their outflow river disappears. Strongly evaporating basins become dry playas.</li>
+ *     <li><b>Rivers</b> follow the routed flow: cells with enough (rain-weighted) upstream area become curved reaches,
+ *     with separate oxbow pools beside selected gentle cutoffs. Small enclosed ponds use a finer bounded flood.</li>
  *     <li><b>Paleo-lakes</b>: large basins at high latitudes once held a higher, ice-dammed lake. Its bed is left as a
  *     wide flat plain with a steepening old shoreline, and its outburst floods scoured broad shallow channels
  *     downstream (like the Channeled Scablands).</li>
@@ -49,8 +50,8 @@ public final class Hydrology {
     static final double MIN_WIDTH = 4, MAX_WIDTH = 40;
     static final double VALLEY_FACTOR = 3, VALLEY_EXTRA = 24, MAX_VALLEY = 150;
     static final double DEPTH = 3;
-    /** Meander amplitude and wavelength, in blocks. */
-    static final double MEANDER = 28, MEANDER_SCALE = 160;
+    /** Maximum sideways bend displacement; courses are traced before any columns are generated. */
+    static final double MEANDER = 60;
     // paleo-lakes and outburst floods
     static final int PALEO_MIN_CELLS = 10;
     static final double PALEO_MIN_LATITUDE = 38;
@@ -80,6 +81,14 @@ public final class Hydrology {
     private final float[] flood;      // outburst flood strength along channels, 0..1
     private final float[] pointX, pointZ;
     private final TerrainNoise noise;
+    private final RiverCourse[] courses, oxbows;
+    private final SmallLakeGrid[] smallLakes;
+    private final double[] playa;
+    private final float[] mouthErodibility;
+    private final DoubleBinaryOperator localHeight;
+    private final DoubleBinaryOperator humidity;
+    private final LossyCache<RiverCourse> refined = new LossyCache<>(1024, this::refine);
+    private final LossyCache<RegionalDrainage> tributaries = new LossyCache<>(256, this::catchment);
 
     /** A column after hydrology: its (possibly carved) height and water surface ({@code Double.NEGATIVE_INFINITY} if dry). */
     public record Column(double height, double waterLevel) {
@@ -90,10 +99,23 @@ public final class Hydrology {
      * @param humidity   moisture 0..1 at (x, z), deciding how full basins are
      */
     public Hydrology(WorldShape shape, int seaLevel, DoubleBinaryOperator baseHeight, DoubleBinaryOperator humidity, long seed) {
+        this(shape, seaLevel, baseHeight, humidity, seed, (x, z) -> 0.5);
+    }
+
+    public Hydrology(WorldShape shape, int seaLevel, DoubleBinaryOperator baseHeight, DoubleBinaryOperator humidity,
+                     long seed, DoubleBinaryOperator erodibility) {
+        this(shape, seaLevel, baseHeight, humidity, seed, erodibility, baseHeight);
+    }
+
+    public Hydrology(WorldShape shape, int seaLevel, DoubleBinaryOperator baseHeight, DoubleBinaryOperator humidity,
+                     long seed, DoubleBinaryOperator erodibility, DoubleBinaryOperator detailedHeight) {
         if (!shape.bounded()) throw new IllegalArgumentException("hydrology needs a bounded map");
         this.shape = shape;
+        this.localHeight = baseHeight;
+        this.humidity = humidity;
         this.seaLevel = seaLevel;
-        double size = CELL_SIZE;
+        // Bound global startup independently of circumference; local reach windows are refined lazily below.
+        double size = Math.max(CELL_SIZE, shape.width() / 256.0);
         while ((shape.width() / size) * (shape.height() / size) > MAX_CELLS) size *= 2;
         this.width = Math.max(2, (int) Math.ceil(shape.width() / size));
         this.height = Math.max(2, (int) Math.ceil(shape.height() / size));
@@ -133,6 +155,8 @@ public final class Hydrology {
         float[] openFlow = accumulate(order, rain, null, null);
 
         lakeLevel = new double[n];
+        playa = new double[n];
+        Arrays.fill(playa, Double.NaN);
         lakeFloor = new double[n];
         Arrays.fill(lakeLevel, Double.NaN);
         Arrays.fill(lakeFloor, Double.NaN);
@@ -145,6 +169,29 @@ public final class Hydrology {
         Arrays.fill(paleoLevel, Double.NaN);
         flood = new float[n];
         findPaleoLakes(basin);
+        courses = new RiverCourse[n];
+        oxbows = new RiverCourse[n];
+        mouthErodibility = new float[n];
+        for (int i = 0; i < n; i++) {
+            int j = downstream[i];
+            if (isRiver(i) && j >= 0 && (ocean[j] || riverSurface(i) < seaLevel + 12))
+                mouthErodibility[i] = (float) Math.clamp(erodibility.applyAsDouble(pointX[i], pointZ[i]), 0, 1);
+        }
+        traceCourses();
+        smallLakes = new SmallLakeGrid[n];
+        int[] near = new int[8];
+        for (int i = 0; i < n; i++) {
+            if (ocean[i] || !Double.isNaN(lakeLevel[i])) continue;
+            int count = neighbours(i, near);
+            boolean minimum = count == 8;
+            for (int k = 0; k < count; k++) minimum &= terrain[i] < terrain[near[k]];
+            if (minimum) smallLakes[i] = new SmallLakeGrid(minX + i % width * cellX, minZ + i / width * cellZ,
+                    cellX, cellZ, detailedHeight, humidity.applyAsDouble(pointX[i], pointZ[i]), (x, z) -> {
+                        GridSample g = gridSample(x, z);
+                        double[] channel = carveChannels(x, z, shores(g, paleoPlain(g, detailedHeight.applyAsDouble(x, z))));
+                        return Math.max(channel[0], channel[1]);
+                    });
+        }
     }
 
     // ---------------------------------------------------------------- construction steps
@@ -297,9 +344,12 @@ public final class Hydrology {
             boolean breached = spill - floor < BASIN_MIN_DEPTH;
             if (breached) closed = false;
             endorheic.set(id, closed);
+            // Strongly evaporating closed basins leave an exposed playa rather than a permanent shallow lake.
+            boolean dryPlaya = !breached && closed && dryness > 0.8 && wetness < 0.25;
             for (int i : members) {
                 lakeFloor[i] = floor;
-                if (!breached && wetness > 0.08 && level - floor >= LAKE_MIN_DEPTH) {
+                if (dryPlaya) playa[i] = floor;
+                if (!breached && !dryPlaya && wetness > 0.08 && level - floor >= LAKE_MIN_DEPTH) {
                     lakeLevel[i] = level;
                     surface[i] = level;
                 }
@@ -394,7 +444,106 @@ public final class Hydrology {
 
     /** A river's water surface at a cell: its routed (filled) level, kept a little below the ground there. */
     private double riverSurface(int i) {
-        return Math.min(surface[i], terrain[i] - 2);
+        if (!Double.isNaN(lakeLevel[i])) return lakeLevel[i];
+        return ocean[i] ? seaLevel - 1 : Math.min(surface[i], terrain[i] - 2);
+    }
+
+    private void traceCourses() {
+        int[] upstream = new int[flow.length];
+        Arrays.fill(upstream, -1);
+        for (int i = 0; i < flow.length; i++) {
+            int j = downstream[i];
+            if (isRiver(i) && (upstream[j] < 0 || flow[i] > flow[upstream[j]])) upstream[j] = i;
+        }
+        for (int i = 0; i < flow.length; i++) {
+            if (!isRiver(i)) continue;
+            int j = downstream[i];
+            double ax = pointX[i], az = pointZ[i], bx = wrapX ? unwrap(pointX[j], ax) : pointX[j], bz = pointZ[j];
+            double length = Math.hypot(bx - ax, bz - az);
+            double[] a = courseTangent(i, upstream, bx - ax, bz - az);
+            double[] b = courseTangent(j, upstream, bx - ax, bz - az);
+            double drop = Math.abs(riverSurface(i) - riverSurface(j));
+            double gentle = 1 - smooth(drop / Math.max(1, length * 0.12));
+            long hash = noise.hash(i % width, 0, i / width, 43);
+            double amplitude = Math.min(MEANDER, length * 0.38) * gentle * (0.65 + 0.35 * TerrainNoise.unit(hash));
+            // A cutoff has a straighter active reach and a separate abandoned loop on its floodplain.
+            boolean cutoff = gentle > 0.85 && length > 50 && TerrainNoise.unit(TerrainNoise.mix(hash)) < 0.12
+                    && Double.isNaN(lakeLevel[i]) && Double.isNaN(lakeLevel[j]) && !ocean[j];
+            courses[i] = RiverCourse.trace(ax, az, bx, bz, a[0], a[1], b[0], b[1], cutoff ? amplitude * 0.15 : amplitude,
+                    TerrainNoise.unit(hash) * 2 * Math.PI);
+            if (cutoff) oxbows[i] = RiverCourse.oxbow(ax, az, bx, bz, 12 + channelHalfWidth(i) * 1.5,
+                    (hash & 1) == 0 ? -1 : 1, TerrainNoise.unit(TerrainNoise.mix(hash + 1)) * 2 * Math.PI);
+        }
+    }
+
+    /** Shared coarse outlets bound each lazy local window. Neighbouring windows use exactly the same endpoints. */
+    private RiverCourse refine(int reach, int window, int unused) {
+        int count = refinementWindows(reach);
+        double[] a = courses[reach].point(window / (double) count);
+        double[] b = courses[reach].point((window + 1.0) / count);
+        double length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        double tx = (b[0] - a[0]) / length, tz = (b[1] - a[1]) / length;
+        double mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+        double left = localHeight.applyAsDouble(mx - tz * 96, mz + tx * 96);
+        double right = localHeight.applyAsDouble(mx + tz * 96, mz - tx * 96);
+        double bend = Math.clamp((left - right) * 0.4, -48, 48);
+        return RiverCourse.trace(a[0], a[1], b[0], b[1], tx, tz, tx, tz, bend, Math.PI / 2);
+    }
+
+    private int refinementWindows(int reach) {
+        int j = downstream[reach];
+        double bx = wrapX ? unwrap(pointX[j], pointX[reach]) : pointX[j];
+        return Math.max(1, (int) Math.ceil(Math.hypot(bx - pointX[reach], pointZ[j] - pointZ[reach]) / 1024));
+    }
+
+    private RegionalDrainage catchment(int reach, int window, int unused) {
+        int count = refinementWindows(reach), j = downstream[reach];
+        RiverCourse trunk = count == 1 ? courses[reach] : refined.get(reach, window, 0);
+        double[] centre = trunk.point(0.5);
+        return RegionalDrainage.build(trunk, TerrainNoise.lerp(window / (double) count, riverSurface(reach), riverSurface(j)),
+                TerrainNoise.lerp((window + 1.0) / count, riverSurface(reach), riverSurface(j)), localHeight,
+                humidity.applyAsDouble(centre[0], centre[1]), noise.hash(reach, window, 0, 942));
+    }
+
+    private Column sideChannels(int reach, double x, double z, double height) {
+        RiverCourse.Hit coarse = courses[reach].nearest(x, z, 340);
+        if (coarse == null || coarse.distance() > 340) return new Column(height, Double.NEGATIVE_INFINITY);
+        int count = refinementWindows(reach), at = Math.min(count - 1, (int) (coarse.t() * count));
+        double carved = height, water = Double.NEGATIVE_INFINITY;
+        for (int w = Math.max(0, at - 1); w <= Math.min(count - 1, at + 1); w++) {
+            Column c = tributaries.get(reach, w, 0).carve(x, z, height);
+            carved = Math.min(carved, c.height()); water = Math.max(water, c.waterLevel());
+        }
+        return new Column(carved, water);
+    }
+
+    private RiverCourse.Hit nearestCourse(int i, double x, double z, double reach) {
+        RiverCourse.Hit coarse = courses[i].nearest(x, z, reach + 64);
+        if (coarse == null || Math.max(cellX, cellZ) <= 1024) return coarse;
+        int count = refinementWindows(i), at = Math.min(count - 1, (int) (coarse.t() * count));
+        RiverCourse.Hit best = null;
+        for (int w = Math.max(0, at - 1); w <= Math.min(count - 1, at + 1); w++) {
+            RiverCourse.Hit local = refined.get(i, w, 0).nearest(x, z, reach);
+            if (local != null && (best == null || local.distance() < best.distance()))
+                best = new RiverCourse.Hit(local.distance(), (w + local.t()) / count);
+        }
+        return best;
+    }
+
+    public int routingCells() { return width * height; }
+    public double routingCellSize() { return Math.max(cellX, cellZ); }
+
+    private double[] courseTangent(int i, int[] upstream, double fallbackX, double fallbackZ) {
+        int a = upstream[i], b = downstream[i];
+        double dx = fallbackX, dz = fallbackZ;
+        if (b >= 0) {
+            double ax = a >= 0 ? (wrapX ? unwrap(pointX[a], pointX[i]) : pointX[a]) : pointX[i];
+            double bx = wrapX ? unwrap(pointX[b], pointX[i]) : pointX[b];
+            dx = bx - ax;
+            dz = pointZ[b] - (a >= 0 ? pointZ[a] : pointZ[i]);
+        }
+        double length = Math.hypot(dx, dz);
+        return length > 0 ? new double[]{dx / length, dz / length} : new double[]{0, 0};
     }
 
     private double channelHalfWidth(int i) {
@@ -412,7 +561,33 @@ public final class Hydrology {
         // sea and lakes: low ground on the water side of their shorelines (the 0.5 contour of the cell weights)
         if (height < seaLevel - 1 && g.oceanWeight >= 0.5) water = Math.max(water, seaLevel - 1);
         if (lakeWet(g) && height < g.lakeLevel) water = Math.max(water, g.lakeLevel);
+        double pond = smallLakeLevel(x, z);
+        if (!Double.isNaN(pond) && height < pond) water = Math.max(water, pond);
+        if (g.playaWeight > 0 && !Double.isNaN(g.playaFloor) && height > g.playaFloor && height < g.playaFloor + 12) {
+            height = TerrainNoise.lerp(smooth(g.playaWeight), height, g.playaFloor + 0.15 * (height - g.playaFloor));
+        }
         return new Column(height, water > height ? water : Double.NEGATIVE_INFINITY);
+    }
+
+    private double smallLakeLevel(double x, double z) {
+        int cx = (int) Math.floor((x - minX) / cellX), cz = (int) Math.floor((z - minZ) / cellZ);
+        if (cz < 0 || cz >= height || (!wrapX && (cx < 0 || cx >= width))) return Double.NaN;
+        int canonical = wrapX ? Math.floorMod(cx, width) : cx;
+        SmallLakeGrid lake = smallLakes[cz * width + canonical];
+        if (lake == null) return Double.NaN;
+        return lake.level(wrapX ? unwrap(x, minX + (canonical + 0.5) * cellX) : x, z);
+    }
+
+    /** Surface classification shared by sediment and evaporite features. */
+    public enum WaterBody { SEA, LAKE, RIVER, PLAYA, LAND }
+
+    public WaterBody waterBody(double x, double z, boolean wet, double ground) {
+        GridSample g = gridSample(x, z);
+        if (wet) {
+            if (g.oceanWeight >= 0.5) return WaterBody.SEA;
+            return lakeWet(g) || !Double.isNaN(smallLakeLevel(x, z)) ? WaterBody.LAKE : WaterBody.RIVER;
+        }
+        return g.playaWeight >= 0.5 && ground < g.playaFloor + 8 ? WaterBody.PLAYA : WaterBody.LAND;
     }
 
     /** How much of a column's surroundings is ocean, 0..1 (0.5 on the shoreline). */
@@ -463,7 +638,8 @@ public final class Hydrology {
      *                   itself. Weighted rather than picked, so the plain doesn't step along grid lines.
      */
     private record GridSample(double oceanWeight, double lakeLevel, double lakeWeight, double surface,
-                              double paleoWeight, double paleoLevel, double plainBase, double plainBaseWeight) {
+                              double paleoWeight, double paleoLevel, double plainBase, double plainBaseWeight,
+                              double playaWeight, double playaFloor) {
     }
 
     private GridSample gridSample(double x, double z) {
@@ -477,6 +653,7 @@ public final class Hydrology {
         double fx = gx - x0, fz = gz - z0;
         double ocean = 0, surface = 0, paleo = 0, paleoLevel = 0, plainBase = 0, plainBaseWeight = 0, weightSum = 0;
         double lake = Double.NaN;
+        double playaWeight = 0, playaFloor = 0;
         for (int dz = 0; dz <= 1; dz++) {
             for (int dx = 0; dx <= 1; dx++) {
                 int cx = x0 + dx, cz = Math.clamp(z0 + dz, 0, height - 1);
@@ -485,6 +662,10 @@ public final class Hydrology {
                 double w = (dx == 0 ? 1 - fx : fx) * (dz == 0 ? 1 - fz : fz);
                 weightSum += w;
                 if (this.ocean[i]) ocean += w;
+                if (!Double.isNaN(playa[i])) {
+                    playaWeight += w;
+                    playaFloor += w * playa[i];
+                }
                 surface += w * this.surface[i];
                 if (!Double.isNaN(lakeLevel[i]) && (Double.isNaN(lake) || lakeLevel[i] > lake)) lake = lakeLevel[i];
                 if (!Double.isNaN(this.paleoLevel[i])) {
@@ -513,7 +694,8 @@ public final class Hydrology {
             lakeWeight /= weightSum;
         }
         return new GridSample(ocean / weightSum, lake, lakeWeight, surface / weightSum, paleo / weightSum,
-                paleo > 0 ? paleoLevel / paleo : Double.NaN, plainBase / weightSum, plainBaseWeight / weightSum);
+                paleo > 0 ? paleoLevel / paleo : Double.NaN, plainBase / weightSum, plainBaseWeight / weightSum,
+                playaWeight / weightSum, playaWeight > 0 ? playaFloor / playaWeight : Double.NaN);
     }
 
     /**
@@ -533,11 +715,8 @@ public final class Hydrology {
 
     /** River valleys (with water in the channel) and outburst flood scours; returns {height, riverWater}. */
     private double[] carveChannels(double x, double z, double terrainHeight) {
-        // meanders: measure the distance to the (straight) segments from a noise-displaced position
-        // on a wrapping planet the meander noise is taken on the globe, so it repeats around it
         WorldShape.Vec p = wrapX ? shape.surfacePoint(x, z) : new WorldShape.Vec(x, 0, z);
-        double qx = x + MEANDER * noise.fbm(p, MEANDER_SCALE, 2, 43);
-        double qz = z + MEANDER * noise.fbm(p, MEANDER_SCALE, 2, 44);
+        double qx = x, qz = z;
         int cx = (int) Math.floor((qx - minX) / cellX), cz = (int) Math.floor((qz - minZ) / cellZ);
         double carved = terrainHeight;
         double water = Double.NEGATIVE_INFINITY;
@@ -570,23 +749,58 @@ public final class Hydrology {
                 double level = Math.max(TerrainNoise.lerp(t, surface[i], surface[j]), seaLevel - 1);
 
                 if (river) {
-                    double halfWidth = TerrainNoise.lerp(t, channelHalfWidth(i), isRiver(j) ? channelHalfWidth(j) : channelHalfWidth(i));
-                    // the river runs in the ground, never above it: filled (depression-free) levels can sit above the
-                    // terrain, which would leave the water floating
-                    double riverLevel = Math.max(TerrainNoise.lerp(t, riverSurface(i), riverSurface(j)), seaLevel - 1);
-                    // banks rise as a cone from the channel: deep cuts get wide valleys, never knife-edge walls
-                    double reachDepth = terrainHeight - riverLevel;
-                    if (distance < halfWidth + Math.max(0, reachDepth) / BANK_SLOPE + 1) {
-                        double profile = distance <= halfWidth ? riverLevel - DEPTH
-                                : riverLevel + 0.5 + (distance - halfWidth) * BANK_SLOPE;
-                        carved = Math.min(carved, profile);
-                        if (distance <= halfWidth && riverLevel > water) water = riverLevel;
+                    // Translate the query to the course's unwrapped coordinate frame at the planet seam.
+                    double courseX = wrapX ? unwrap(qx, pointX[i]) : qx;
+                    if (!ocean[i] && !ocean[j] && Double.isNaN(lakeLevel[i]) && Double.isNaN(lakeLevel[j])) {
+                        Column side = sideChannels(i, courseX, qz, terrainHeight);
+                        carved = Math.min(carved, side.height()); water = Math.max(water, side.waterLevel());
+                        if (side.waterLevel() > side.height()) inChannel = true;
                     }
-                    if (distance <= halfWidth) {
-                        inChannel = true;
-                    } else {
-                        // natural levee: banks that always hold the river, sloping away at 45 degrees
-                        levee = Math.max(levee, riverLevel + 1 - (distance - halfWidth));
+                    double reach = MAX_WIDTH + 24 + Math.max(MAX_VALLEY,
+                            (terrainHeight - Math.min(riverSurface(i), riverSurface(j))) / 0.22);
+                    RiverCourse.Hit hit = nearestCourse(i, courseX, qz, reach);
+                    if (hit == null && flood[i] <= 0) continue;
+                    if (hit != null) {
+                        distance = hit.distance();
+                        t = hit.t();
+                        double halfWidth = TerrainNoise.lerp(t, channelHalfWidth(i), isRiver(j) ? channelHalfWidth(j) : channelHalfWidth(i));
+                        double riverLevel = TerrainNoise.lerp(t, riverSurface(i), riverSurface(j));
+                        // Routing samples precede fine erosion. A coarse head must not paint a deep rectangular
+                        // water ribbon over a lower, already-eroded valley. Cut a channel below the local ground.
+                        riverLevel = Math.min(riverLevel, terrainHeight - 0.5);
+                        // Soft low-gradient mouths flare into shallow banks. Resistant outlets keep cutbanks/cliffs.
+                        double mouth = mouthErodibility[i] * Math.clamp((seaLevel + 12 - riverLevel) / 12, 0, 1);
+                        halfWidth *= 1 + mouth * (0.3 + 0.7 * t);
+                        double bankSlope = BANK_SLOPE * (1 - 0.65 * mouth);
+                        double reachDepth = terrainHeight - riverLevel;
+                        double bank = distance - halfWidth;
+                        double shore = TerrainNoise.lerp(mouth, 0.5 + bank * bankSlope,
+                                -DEPTH + bank * bankSlope);
+                        if (distance < halfWidth + Math.max(0, reachDepth) / bankSlope + 1) {
+                            double profile = distance <= halfWidth ? riverLevel - DEPTH
+                                    : riverLevel + shore;
+                            carved = Math.min(carved, profile);
+                            if (profile < riverLevel && riverLevel > water) water = riverLevel;
+                        }
+                        if (distance <= halfWidth || (mouth > 0 && riverLevel + shore < riverLevel)) {
+                            inChannel = true;
+                        } else {
+                            levee = Math.max(levee, riverLevel + 1 - (distance - halfWidth) - 4 * mouth);
+                        }
+                    }
+                    if (oxbows[i] != null) {
+                        RiverCourse.Hit pool = oxbows[i].nearest(courseX, qz, 24);
+                        double poolWidth = Math.min(5, channelHalfWidth(i) * 0.7);
+                        if (pool != null && pool.distance() < poolWidth + 12) {
+                            double poolLevel = (riverSurface(i) + riverSurface(j)) / 2;
+                            double bed = pool.distance() <= poolWidth ? poolLevel - 2
+                                    : poolLevel + 0.5 + (pool.distance() - poolWidth) * BANK_SLOPE;
+                            carved = Math.min(carved, bed);
+                            if (pool.distance() <= poolWidth) {
+                                water = Math.max(water, poolLevel);
+                                inChannel = true;
+                            }
+                        }
                     }
                 }
                 double strength = TerrainNoise.lerp(t, flood[i], flood[j]);
@@ -656,15 +870,17 @@ public final class Hydrology {
         return count;
     }
 
-    /** Debug/preview access: river segments as {ax, az, bx, bz, flow}. */
+    /** Debug/preview access: traced river chords as {ax, az, bx, bz, flow}. */
     public float[][] segments() {
-        int count = riverCells();
+        int count = riverCells() * RiverCourse.STEPS;
         float[][] out = new float[count][];
         int k = 0;
         for (int i = 0; i < flow.length; i++) {
             if (!isRiver(i)) continue;
-            int j = downstream[i];
-            out[k++] = new float[]{pointX[i], pointZ[i], pointX[j], pointZ[j], flow[i]};
+            RiverCourse c = courses[i];
+            for (int j = 0; j < c.x.length - 1; j++) {
+                out[k++] = new float[]{(float) c.x[j], (float) c.z[j], (float) c.x[j + 1], (float) c.z[j + 1], flow[i]};
+            }
         }
         return out;
     }

@@ -19,47 +19,44 @@ import net.github.claraworlddom.serilis.common.world.tectonic.WorldShape.Vec;
  */
 public final class TectonicTerrain {
     // plates (continents)
-    static final double PLATE_SPACING = 6000;
+    final double PLATE_SPACING;
     /** Each plate is the union of 1..MAX_PLATE_SITES Voronoi sites, giving lobed, non-convex continents. */
     static final int MAX_PLATE_SITES = 4;
     /** How far (in plate spacings) extra sites scatter from the plate centre. */
     static final double PLATE_SITE_SPREAD = 0.45;
-    static final double PLATE_WARP = 1100;
-    static final double PLATE_WARP_SCALE = 2800;
+    final double PLATE_WARP, PLATE_WARP_SCALE;
     static final double OCEANIC_PLATE_CHANCE = 0.5;
     /** Chance that an oceanic plate still carries a small continental fragment. */
     static final double MICROCONTINENT_CHANCE = 0.2;
     // microplates: small plates wedged between the large ones
-    static final double MICROPLATE_SPACING = 2600;
+    final double MICROPLATE_SPACING;
     /** Fraction of microplate cells that actually hold a microplate. */
     static final double MICROPLATE_CHANCE = 0.35;
     static final double MICROPLATE_OCEANIC_CHANCE = 0.8;
     /** Microplate distances are multiplied by this, which shrinks their cells relative to the large plates. */
     static final double MICROPLATE_WEIGHT = 1.8;
     /** Microplates only form this close to an edge between large plates, so they sit between plates, not inside them. */
-    static final double MICROPLATE_EDGE_REACH = 900;
+    final double MICROPLATE_EDGE_REACH;
 
     // continents: each plate's own crust field (see crust)
-    static final double CONTINENT_SCALE = 3400, CONTINENT_WARP = 1400, CONTINENT_WARP_SCALE = 2600;
+    final double CONTINENT_SCALE, CONTINENT_WARP, CONTINENT_WARP_SCALE;
     /**
      * Crust scores (see {@link #crust}) over which the crust turns from oceanic to continental: the continental slope
      * and shelf. Below {@code -CRUST_MARGIN} it is ocean floor, above {@code +CRUST_MARGIN} continent.
      */
     static final double CRUST_MARGIN = 0.12;
     /** How far from a non-converging edge with ocean floor a continent starts thinning out. */
-    static final double PASSIVE_EDGE_REACH = 1000;
+    final double PASSIVE_EDGE_REACH;
 
     // regions
-    static final double REGION_SPACING = 448;
-    static final double REGION_WARP = 100;
-    static final double REGION_WARP_SCALE = 350;
+    final double REGION_SPACING, REGION_WARP, REGION_WARP_SCALE;
     /**
      * Extra warp of province contacts (where one region's rocks, and so soils, meet the next): without it they are the
      * region cells' smooth polygon edges, meeting at sharp corners.
      */
     static final double CONTACT_WARP = 70, CONTACT_WARP_SCALE = 190;
     /** Neighbouring regions still contribute until they are this much farther away than the nearest one. */
-    static final double REGION_BLEND = 220;
+    final double REGION_BLEND;
 
     // plate boundaries
     /** Closing speed (relative motion along the boundary normal) below which a boundary does nothing. */
@@ -67,19 +64,21 @@ public final class TectonicTerrain {
     /** Closing speed at which boundary features reach full size. */
     static final double FULL_CONVERGENCE = 1.3;
     /** Boundary profiles are ignored beyond this distance from the edge. */
-    static final double BOUNDARY_REACH = 1500;
+    final double BOUNDARY_REACH;
     /** Boundary profiles fade to zero over this distance before {@link #BOUNDARY_REACH}. */
-    static final double BOUNDARY_TAPER = 500;
+    final double BOUNDARY_TAPER;
     /** Width over which the boundary views of neighbouring plates are blended across their shared edge. */
-    static final double PLATE_VIEW_BLEND = 300;
+    final double PLATE_VIEW_BLEND;
     /** Along-strike variation of boundary features: lateral wander (blocks) and the noise scale it varies over. */
-    static final double STRIKE_SHIFT = 140, STRIKE_SCALE = 1500;
+    final double STRIKE_SCALE;
+    static final double STRIKE_SHIFT = 140;
     // ocean floor
     static final double SEAMOUNT_CELL = 1000, SEAMOUNT_CHANCE = 0.3;
     // land character (plains, hills, uplands, plateaus)
-    static final double CHARACTER_SCALE = 3200, TERRACE_STEP = 22;
+    final double CHARACTER_SCALE;
+    static final double TERRACE_STEP = 22;
     /** Size of the noise that breaks island arcs into separate islands. */
-    static final double ISLAND_SCALE = 240;
+    final double ISLAND_SCALE;
     /** Oceanic regions whose landiness exceeds this become hotspot island clusters. */
     static final double HOTSPOT_LANDINESS = 0.74;
 
@@ -103,8 +102,18 @@ public final class TectonicTerrain {
     private final WorldShape shape;
     private final double verticalScale;
     private final double erosionStrength;
+    private final WorldScales scales;
+    private final int generationRevision;
+    private final GlacialLandforms glaciers;
+    private final double glaciationStrength;
+    private final Geology erosionGeology;
+    private final CoastalLandforms coasts;
+    private final LossyCache<Double> resistance = new LossyCache<>(1 << 12, this::computeResistance);
     private final TerrainNoise noise;
     private final ErosionFilter erosion;
+    // Four-block samples are shared by height interpolation and surface masks; eviction only costs recomputation.
+    private final LossyCache<double[]> erosionSamples = new LossyCache<>(1 << 14,
+            (x, unused, z) -> computeErodedParts(x * (double) SAMPLE_STEP, z * (double) SAMPLE_STEP));
     private volatile @org.jspecify.annotations.Nullable Hydrology hydrology;
 
     /** Water level of a column without river water (sea water below sea level still applies). */
@@ -132,13 +141,50 @@ public final class TectonicTerrain {
 
     /** @param erosionStrength multiplies the erosion filter's gully depth (0 turns it off) */
     public TectonicTerrain(long seed, int seaLevel, WorldShape shape, double verticalScale, double erosionStrength) {
+        this(seed, seaLevel, shape, verticalScale, erosionStrength, 1);
+    }
+
+    /** Glaciation strength is separable for fixed before/after generation diagnostics. */
+    public TectonicTerrain(long seed, int seaLevel, WorldShape shape, double verticalScale, double erosionStrength,
+                           double glaciationStrength) {
+        this(seed, seaLevel, shape, verticalScale, erosionStrength, glaciationStrength, 1);
+    }
+
+    public TectonicTerrain(long seed, int seaLevel, WorldShape shape, double verticalScale, double erosionStrength,
+                           double glaciationStrength, int generationRevision) {
+        if (generationRevision < 0 || generationRevision > 2) throw new IllegalArgumentException("unsupported generator revision");
+        this.generationRevision = generationRevision;
         this.erosionStrength = erosionStrength;
         this.seed = seed;
         this.seaLevel = seaLevel;
         this.shape = shape;
+        this.scales = WorldScales.forShape(shape, generationRevision >= 1);
+        PLATE_SPACING = scales.planet(6000);
+        PLATE_WARP = scales.planet(1100);
+        PLATE_WARP_SCALE = scales.planet(2800);
+        MICROPLATE_SPACING = scales.planet(2600);
+        MICROPLATE_EDGE_REACH = scales.planet(900);
+        CONTINENT_SCALE = scales.planet(3400);
+        CONTINENT_WARP = scales.planet(1400);
+        CONTINENT_WARP_SCALE = scales.planet(2600);
+        PASSIVE_EDGE_REACH = scales.planet(1000);
+        REGION_SPACING = scales.province(448);
+        REGION_WARP = scales.province(100);
+        REGION_WARP_SCALE = scales.province(350);
+        REGION_BLEND = scales.province(220);
+        BOUNDARY_REACH = scales.planet(1500);
+        BOUNDARY_TAPER = scales.planet(500);
+        PLATE_VIEW_BLEND = scales.planet(300);
+        STRIKE_SCALE = scales.planet(1500);
+        CHARACTER_SCALE = scales.planet(3200);
+        ISLAND_SCALE = scales.planet(240);
         this.verticalScale = verticalScale;
         this.noise = new TerrainNoise(seed);
         this.erosion = new ErosionFilter(seed, shape);
+        this.glaciationStrength = Math.clamp(glaciationStrength, 0, 1);
+        this.glaciers = new GlacialLandforms(this, seaLevel, (x, z) -> sampleParts(x, z).height());
+        this.erosionGeology = new Geology(this, seaLevel);
+        this.coasts = new CoastalLandforms(this, erosionGeology, seaLevel);
     }
 
     public long seed() {
@@ -151,6 +197,31 @@ public final class TectonicTerrain {
 
     public double verticalScale() {
         return verticalScale;
+    }
+
+    public WorldScales scales() { return scales; }
+    public int generationRevision() { return generationRevision; }
+
+    CoastalLandforms coasts() { return coasts; }
+
+    public double glacialDebris(double x, double z, double height) {
+        return glaciationStrength == 0 ? 0 : glaciers.sample(x, z, height).debris() * glaciationStrength;
+    }
+
+    private double computeResistance(int x, int unused, int z) {
+        double px = x * shape.periodicCell(32), pz = z * 32.0;
+        int top = (int) Math.floor(sampleParts(px, pz).height());
+        return net.github.claraworlddom.serilis.common.world.geology.RockType.byIndex(
+                erosionGeology.column(px, pz, top).rockAt(top)).erosionResistance();
+    }
+
+    private double resistance(double x, double z) {
+        double step = shape.periodicCell(32), gx = x / step, gz = z / 32;
+        int ix = (int) Math.floor(gx), iz = (int) Math.floor(gz);
+        return bilerp(gx - ix, gz - iz, resistance.get(shape.wrapCellX(ix, step), 0, iz),
+                resistance.get(shape.wrapCellX(ix + 1, step), 0, iz),
+                resistance.get(shape.wrapCellX(ix, step), 0, iz + 1),
+                resistance.get(shape.wrapCellX(ix + 1, step), 0, iz + 1));
     }
 
     public enum RegionType {
@@ -167,7 +238,7 @@ public final class TectonicTerrain {
      * @param lead      how strongly the continent is pulled towards the plate's leading side (negative: trailing)
      */
     public record Plate(int cellX, int cellY, int cellZ, Vec pos, Vec[] sites, boolean oceanic, Vec motion, double density, long id,
-                        double weight, double continent, double lead) {
+                        double weight, double continent, double lead, Vec continentAxis, double elongation) {
     }
 
     /** The plate under a point, the plate across its nearest edge, and the distance to that edge. */
@@ -211,7 +282,8 @@ public final class TectonicTerrain {
         double continent = !oceanic ? 0.3 + 0.5 * roll : roll < MICROCONTINENT_CHANCE ? 0.08 : 0;
         double lead = -0.2 + 0.8 * TerrainNoise.unit(noise.hash(cx, cy, cz, SALT_PLATE + 1700));
         return new Plate(cx, cy, cz, pos, sites, oceanic, direction.scale(speed), density, noise.hash(cx, cy, cz, SALT_PLATE + 1500), 1,
-                continent, lead);
+                continent, lead, tangent(randomDirection(cx, cy, cz, SALT_CRUST + 1700), up),
+                1.15 + 0.65 * TerrainNoise.unit(noise.hash(cx, cy, cz, SALT_CRUST + 1701)));
     }
 
     /** The microplate in a microplate cell, or null if that cell has none. */
@@ -235,7 +307,8 @@ public final class TectonicTerrain {
         double speed = 0.5 + 0.7 * TerrainNoise.unit(noise.hash(cx, cy, cz, SALT_MICROPLATE + 600));
         double density = TerrainNoise.unit(noise.hash(cx, cy, cz, SALT_MICROPLATE + 700));
         return new Plate(cx, cy, cz, pos, new Vec[]{pos, second}, oceanic, direction.scale(speed), density,
-                noise.hash(cx, cy, cz, SALT_MICROPLATE + 800), MICROPLATE_WEIGHT, oceanic ? 0 : 0.7, 0);
+                noise.hash(cx, cy, cz, SALT_MICROPLATE + 800), MICROPLATE_WEIGHT, oceanic ? 0 : 0.7, 0,
+                direction, 1.25);
     }
 
     private Vec randomDirection(int cx, int cy, int cz, int salt) {
@@ -259,15 +332,37 @@ public final class TectonicTerrain {
         if (plate.continent() <= 0) return -1;
         // the plate's own copy of the field: the same noise, far away
         long id = plate.id();
-        Vec q = p.add(new Vec((id & 0xFFFF) * 3.1, (id >>> 16 & 0xFFFF) * 3.1, (id >>> 32 & 0xFFFF) * 3.1));
+        Vec axis = plate.continentAxis();
+        Vec local = p.sub(plate.pos());
+        Vec stretched = p.add(axis.scale(local.dot(axis) * (1 / plate.elongation() - 1)));
+        Vec q = stretched.add(new Vec((id & 0xFFFF) * 3.1, (id >>> 16 & 0xFFFF) * 3.1, (id >>> 32 & 0xFFFF) * 3.1)
+                .scale(scales.planetFactor()));
         q = noise.warp(q, CONTINENT_WARP_SCALE, CONTINENT_WARP, 3, SALT_CRUST);
         double shape = noise.fbm(q, CONTINENT_SCALE, 5, SALT_CRUST + 50);
         double nearest = Double.MAX_VALUE;
-        for (Vec site : plate.sites()) nearest = Math.min(nearest, p.distSq(site));
+        for (Vec site : plate.sites()) {
+            Vec delta = p.sub(site);
+            double along = delta.dot(axis);
+            // Equal-area ellipse: stretch the long axis and narrow its perpendicular by reciprocal factors.
+            nearest = Math.min(nearest, along * along / plate.elongation()
+                    + Math.max(0, delta.dot(delta) - along * along) * plate.elongation());
+        }
         double centre = Math.sqrt(nearest) / PLATE_SPACING;
         double speed = plate.motion().length();
         double ahead = speed > 0 ? p.sub(plate.pos()).dot(plate.motion()) / speed / PLATE_SPACING : 0;
         return 1.4 * shape + plate.lead() * ahead - 1.6 * Math.max(0, centre - 0.2) + 1.1 * (plate.continent() - 0.25);
+    }
+
+    /** Sample the continuous crust field across plate borders; regional cells no longer dictate every coast bend. */
+    private double coastalCrust(PlateNeighbourhood hood, Vec p) {
+        double total = 0, weights = 0;
+        for (int n = 0; n < hood.plates().length; n++) {
+            double w = 1 - smoothstep(hood.edgeDistance()[n] / scales.planet(600));
+            if (w <= 0) continue;
+            total += w * hood.crust(n, p);
+            weights += w;
+        }
+        return total / weights;
     }
 
     /** 0..1 continental weight of a crust score: 0 on ocean floor, 1 on a continent, smooth across the margin. */
@@ -378,7 +473,7 @@ public final class TectonicTerrain {
         // half random, half smooth noise: neighbouring regions tend to share levels, so land drains broadly
         // instead of forming a closed bowl between every pair of regions
         double variation = 0.5 * TerrainNoise.unit(noise.hash(cx, cy, cz, SALT_REGION + 400))
-                + 0.5 * (noise.fbm(pos, 2600, 2, SALT_REGION + 450) * 0.5 + 0.5);
+                + 0.5 * (noise.fbm(pos, scales.planet(2600), 2, SALT_REGION + 450) * 0.5 + 0.5);
 
         PlateHit hit = plates(pos).hit();
         Plate plate = hit.nearest();
@@ -391,7 +486,7 @@ public final class TectonicTerrain {
         }
 
         // mix the random roll with low-frequency noise, so similar regions cluster (inland seas, island chains)
-        double landiness = 0.45 * roll + 0.55 * (noise.fbm(pos, 1600, 2, SALT_LANDINESS) * 0.5 + 0.5);
+        double landiness = 0.45 * roll + 0.55 * (noise.fbm(pos, scales.planet(1600), 2, SALT_LANDINESS) * 0.5 + 0.5);
         RegionType type;
         if (crust > -CRUST_MARGIN) {
             // continental crust: land, fraying into islands and shelf seas across the margin
@@ -475,15 +570,30 @@ public final class TectonicTerrain {
 
     public ProvinceCandidates provinceCandidates(Vec w, double within) {
         int cx = (int) Math.floor(w.x() / REGION_SPACING), cy = (int) Math.floor(w.y() / REGION_SPACING), cz = (int) Math.floor(w.z() / REGION_SPACING);
-        Region[] regions = new Region[27];
-        double[] distances = new double[27];
+        double nearest = Math.sqrt(w.distSq(nearestRegionHit(w).region().pos()));
+        double limit = nearest + within;
+        double reach = limit + (shape.projection() == WorldShape.Projection.FLAT ? 0 : REGION_SPACING / 2);
+        int radius = (int) Math.ceil(reach / REGION_SPACING) + 1;
+        Region[] regions = new Region[64];
+        double[] distances = new double[64];
         int n = 0;
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dz = -1; dz <= 1; dz++) {
+        for (int dx = -radius; dx <= radius; dx++) {
+            double bx = axisDistance(w.x(), cx + dx);
+            if (bx > reach) continue;
+            for (int dy = -radius; dy <= radius; dy++) {
+                double by = axisDistance(w.y(), cy + dy);
+                if (bx * bx + by * by > reach * reach) continue;
+                for (int dz = -radius; dz <= radius; dz++) {
+                    double bz = axisDistance(w.z(), cz + dz);
+                    if (bx * bx + by * by + bz * bz > reach * reach) continue;
                     if (!shape.usesCell(cx + dx, cy + dy, cz + dz, REGION_SPACING)) continue;
                     Region r = region(cx + dx, cy + dy, cz + dz);
                     double d = Math.sqrt(w.distSq(r.pos()));
+                    if (d > limit) continue;
+                    if (n == regions.length) {
+                        regions = java.util.Arrays.copyOf(regions, n * 2);
+                        distances = java.util.Arrays.copyOf(distances, n * 2);
+                    }
                     int i = n++;
                     while (i > 0 && distances[i - 1] > d) {
                         distances[i] = distances[i - 1];
@@ -645,6 +755,8 @@ public final class TectonicTerrain {
     }
 
     private BoundaryEffect boundary(Plate here, Plate other, double d, Vec p, double hereContinental, double otherContinental) {
+        // Profile distances are expressed in reference-world blocks; vertical amplitudes never scale with width.
+        d /= scales.planetFactor();
         double closing = closing(here, other);
 
         // along-strike variation: features wander sideways, and strengthen, weaken and widen along each boundary.
@@ -681,8 +793,9 @@ public final class TectonicTerrain {
                         new Geo(0, s * asymGauss(u - 230, 110, 190), 0, 0, 0, s * gauss(u + 60, 130)));
             }
             // ocean under continent: trench offshore, steep seaward flank, coastal range ~300 blocks inland, long gentle back slope
-            if (hereDives > 0) subduction(mix, hereDives, s, (-d + strikeShift) / strikeWidth);
-            if (otherDives > 0) subduction(mix, otherDives, s, (d + strikeShift) / strikeWidth);
+            double terrane = smoothstep((noise.fbm(p, scales.planet(560), 2, SALT_CRUST + 90) + 0.1) / 0.4);
+            if (hereDives > 0) subduction(mix, hereDives, s, (-d + strikeShift) / strikeWidth, terrane);
+            if (otherDives > 0) subduction(mix, otherDives, s, (d + strikeShift) / strikeWidth, terrane);
             return mix.result();
         }
         if (closing < -TRANSFORM_THRESHOLD) {
@@ -692,8 +805,17 @@ public final class TectonicTerrain {
             double ridgeWeight = (1 - hereContinental) * (1 - otherContinental);
             BoundaryEffect.Mix mix = new BoundaryEffect.Mix();
             if (ridgeWeight < 1) {
+                // Project onto the pair's shared boundary plane: both young margins read the same along-strike
+                // embayments instead of two unrelated plate noises. Symmetry uses |d|, including across the seam.
+                Vec normal = other.pos().sub(here.pos()).normalize();
+                Vec middle = here.pos().add(other.pos()).scale(0.5);
+                Vec along = p.sub(normal.scale(p.sub(middle).dot(normal)));
+                long pair = TerrainNoise.mix(here.id() ^ other.id());
+                along = along.add(new Vec((pair & 65535) * 0.7, 0, (pair >>> 16 & 65535) * 0.7).scale(scales.planetFactor()));
+                double margin = 650 + 180 * noise.fbm(along, scales.planet(650), 2, SALT_CRUST + 80);
+                double shelves = 9 * gauss(Math.abs(w) - margin, 170);
                 // continental rift valley with raised shoulders, deep enough to flood where it is strongest
-                mix.add(1 - ridgeWeight, s * (-40 * gauss(w, 260) + 10 * gauss(Math.abs(w) - 420, 160)), 0, "rift",
+                mix.add(1 - ridgeWeight, s * (-40 * gauss(w, 260) + 10 * gauss(Math.abs(w) - 420, 160) + shelves), 0, "rift",
                         new Geo(0, 0, s * gauss(w, 320), 0, 0, 0));
             }
             if (ridgeWeight > 0) {
@@ -718,9 +840,11 @@ public final class TectonicTerrain {
      * Ocean diving under a continent, along {@code u}: > 0 on the overriding plate, < 0 on the plate diving
      * underneath (the same physical coordinate from both sides, so it can be shifted and stretched freely).
      */
-    private static void subduction(BoundaryEffect.Mix mix, double weight, double s, double u) {
+    private static void subduction(BoundaryEffect.Mix mix, double weight, double s, double u, double terrane) {
         double range = asymGauss(u - 300, 170, 480);
-        mix.add(weight, s * (trench(u) + 40 * range), s * 0.85 * range, "subduction", new Geo(0, s * range, 0, 0, 0, s * gauss(u + 60, 150)));
+        double accreted = terrane * gauss(u - 80, 100);
+        mix.add(weight, s * (trench(u) + 40 * range + 24 * accreted), s * (0.85 * range + 0.3 * accreted), "subduction",
+                new Geo(0, s * range, 0, 0, 0, s * (gauss(u + 60, 150) + 0.4 * accreted)));
     }
 
     /** Sum of the profiles of all nearby edges of the plate under the point (each continuous, so the sum is too). */
@@ -786,8 +910,9 @@ public final class TectonicTerrain {
             return smoothedHeight(c, part.apply(gridKey(gx - SAMPLE_STEP, gz)), part.apply(gridKey(gx + SAMPLE_STEP, gz)),
                     part.apply(gridKey(gx, gz - SAMPLE_STEP)), part.apply(gridKey(gx, gz + SAMPLE_STEP)));
         };
-        return contain(rawColumnAt(x, z, eroded), rawColumnAt(x - 1, z, eroded), rawColumnAt(x + 1, z, eroded),
-                rawColumnAt(x, z - 1, eroded), rawColumnAt(x, z + 1, eroded));
+        java.util.Map<Long, int[]> columns = new java.util.HashMap<>();
+        return containedColumn(x, z, (qx, qz) -> columns.computeIfAbsent(gridKey(qx, qz),
+                unused -> rawColumnAt(qx, qz, eroded)));
     }
 
     /**
@@ -816,13 +941,31 @@ public final class TectonicTerrain {
      * Detail is stronger on steep ground (rockier) and weaker on flat ground and the sea floor.
      */
     private int[] rawColumn(double x, double z, double fx, double fz, double v00, double v10, double v01, double v11) {
+        return finishColumn(x, z, detailedHeight(x, z, fx, fz, v00, v10, v01, v11));
+    }
+
+    private double detailedHeight(double x, double z, double fx, double fz, double v00, double v10, double v01, double v11) {
         double height = bilerp(fx, fz, v00, v10, v01, v11);
         double slopeX = TerrainNoise.lerp(fz, v10 - v00, v11 - v01) / SAMPLE_STEP;
         double slopeZ = TerrainNoise.lerp(fx, v01 - v00, v11 - v10) / SAMPLE_STEP;
         double slope = Math.sqrt(slopeX * slopeX + slopeZ * slopeZ);
         double amplitude = height >= seaLevel ? Math.clamp(0.8 + slope * 2.5, 0.8, 3.5) : 0.6;
         height += amplitude * noise.fbm(shape.surfacePoint(x, z), DETAIL_SCALE, 2, SALT_DETAIL);
-        return finishColumn(x, z, height);
+        return height;
+    }
+
+    /** Exact pre-water terrain for bounded pond-bank checks. Never calls hydrology, avoiding recursive routing. */
+    private double detailedHeightForWater(double x, double z) {
+        int px = (int) Math.floor(x), pz = (int) Math.floor(z);
+        int gx = Math.floorDiv(px, SAMPLE_STEP) * SAMPLE_STEP, gz = Math.floorDiv(pz, SAMPLE_STEP) * SAMPLE_STEP;
+        return detailedHeight(px, pz, (px - gx) / (double) SAMPLE_STEP, (pz - gz) / (double) SAMPLE_STEP,
+                smoothedSample(gx, gz), smoothedSample(gx + SAMPLE_STEP, gz),
+                smoothedSample(gx, gz + SAMPLE_STEP), smoothedSample(gx + SAMPLE_STEP, gz + SAMPLE_STEP));
+    }
+
+    private double smoothedSample(int x, int z) {
+        return smoothedHeight(erodedParts(x, z), erodedParts(x - SAMPLE_STEP, z), erodedParts(x + SAMPLE_STEP, z),
+                erodedParts(x, z - SAMPLE_STEP), erodedParts(x, z + SAMPLE_STEP));
     }
 
     /**
@@ -839,6 +982,34 @@ public final class TectonicTerrain {
         return new int[]{column[0], water > column[0] ? water : NO_WATER};
     }
 
+    @FunctionalInterface
+    private interface RawColumns { int[] get(int x, int z); }
+
+    private static int[] firstContainment(int x, int z, RawColumns raw) {
+        return contain(raw.get(x, z), raw.get(x - 1, z), raw.get(x + 1, z), raw.get(x, z - 1), raw.get(x, z + 1));
+    }
+
+    private static int[] containedColumn(int x, int z, RawColumns raw) {
+        int[] original = raw.get(x, z), column = firstContainment(x, z, raw);
+        if (column[1] != NO_WATER || original[1] == NO_WATER) return column;
+        // A neighbour can itself dry during containment. Raw-neighbour checks alone miss the resulting one-block
+        // shoreline gap. Bevel only that quantisation-sized dry collar; never build a tall artificial retaining wall.
+        for (int[] direction : CARDINAL) {
+            int[] neighbour = raw.get(x + direction[0], z + direction[1]);
+            if (neighbour[1] != column[0] + 1) continue;
+            int[] bevel = shoreBevel(column, firstContainment(x + direction[0], z + direction[1], raw));
+            if (bevel != column) return bevel;
+        }
+        return column;
+    }
+
+    private static final int[][] CARDINAL = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+
+    static int[] shoreBevel(int[] dry, int[] neighbour) {
+        return dry[1] == NO_WATER && neighbour[1] > neighbour[0] && neighbour[1] == dry[0] + 1
+                ? new int[]{dry[0] + 1, NO_WATER} : dry;
+    }
+
     /**
      * Applies hydrology (lake plains, river and flood channels, and sea/lake/river water) to an interpolated column
      * height. Done per column, so narrow channels are not smeared. Water is always explicit: {height, waterLevel}.
@@ -851,8 +1022,21 @@ public final class TectonicTerrain {
             return new int[]{h, h < seaLevel - 1 ? seaLevel - 1 : NO_WATER};
         }
         Hydrology.Column column = water.column(x, z, height);
-        int carved = (int) Math.floor(column.height());
-        int level = Double.isInfinite(column.waterLevel()) ? NO_WATER : (int) Math.floor(column.waterLevel());
+        double ground = column.height(), head = column.waterLevel();
+        if (head > seaLevel - 1 && head > ground
+                && water.waterBody(x, z, true, ground) != Hydrology.WaterBody.LAKE) {
+            double mouthHead = Math.min(head, coasts.riverHead(x, z));
+            if (mouthHead < head) {
+                // Lower the channel bed with the mouth's water surface, so the join neither dams the river nor
+                // turns it into a dry shelf. Preserve deeper existing beds.
+                ground = Math.min(ground, mouthHead - Math.min(3, head - ground));
+                head = mouthHead;
+            }
+        }
+        boolean inlandWater = head > ground && head != seaLevel - 1;
+        int carved = (int) Math.floor(inlandWater ? ground : coasts.height(x, z, ground));
+        int level = Double.isInfinite(head) ? NO_WATER : (int) Math.floor(head);
+        if (!inlandWater && coasts.marineOpening(x, z, carved)) level = Math.max(level, seaLevel - 1);
         return new int[]{carved, level > carved ? level : NO_WATER};
     }
 
@@ -865,7 +1049,18 @@ public final class TectonicTerrain {
                 water = hydrology;
                 if (water == null) {
                     ClimateModel climate = new ClimateModel(this, seaLevel);
-                    water = new Hydrology(shape, seaLevel, this::sample, climate::humidity, seed ^ 0x52495645L);
+                    Geology substrate = new Geology(this, seaLevel);
+                    water = new Hydrology(shape, seaLevel, this::sample, climate::humidity, seed ^ 0x52495645L,
+                            (x, z) -> {
+                                int y = (int) Math.floor(sample(x, z));
+                                var rock = net.github.claraworlddom.serilis.common.world.geology.RockType.byIndex(
+                                        substrate.column(x, z, y).rockAt(y));
+                                return switch (rock) {
+                                    case CHALK, SHALE, CLAYSTONE, ROCK_SALT, COAL -> 0.95;
+                                    case SANDSTONE, CONGLOMERATE, LIMESTONE, DOLOMITE -> 0.65;
+                                    default -> 0.15;
+                                };
+                            }, this::detailedHeightForWater);
                     hydrology = water;
                 }
             }
@@ -905,27 +1100,29 @@ public final class TectonicTerrain {
                 samples[i * erodedSide + j] = smoothedHeight(parts[c], parts[c - rawSide], parts[c + rawSide], parts[c - 1], parts[c + 1]);
             }
         }
-        // raw columns for the chunk plus a one-column ring (local -1..16)
-        int[][] raw = new int[18 * 18][];
-        for (int x = -1; x <= 16; x++) {
+        // Lazy extra halo for inspecting a neighbour's containment. Usually only the original one-column ring is
+        // evaluated. The final ring heights include the same shoreline bevels as standalone columns.
+        int[][] raw = new int[22 * 22][];
+        RawColumns lookup = (x, z) -> {
+            int at = (x + 3) * 22 + z + 3;
+            if (raw[at] != null) return raw[at];
             int i = Math.floorDiv(x, SAMPLE_STEP) + 1;
             double fx = Math.floorMod(x, SAMPLE_STEP) / (double) SAMPLE_STEP;
-            for (int z = -1; z <= 16; z++) {
-                int j = Math.floorDiv(z, SAMPLE_STEP) + 1;
-                double fz = Math.floorMod(z, SAMPLE_STEP) / (double) SAMPLE_STEP;
-                raw[(x + 1) * 18 + (z + 1)] = rawColumn(minX + x, minZ + z, fx, fz,
-                        samples[i * erodedSide + j], samples[(i + 1) * erodedSide + j],
-                        samples[i * erodedSide + j + 1], samples[(i + 1) * erodedSide + j + 1]);
-            }
-        }
+            int j = Math.floorDiv(z, SAMPLE_STEP) + 1;
+            double fz = Math.floorMod(z, SAMPLE_STEP) / (double) SAMPLE_STEP;
+            return raw[at] = rawColumn(minX + x, minZ + z, fx, fz,
+                    samples[i * erodedSide + j], samples[(i + 1) * erodedSide + j],
+                    samples[i * erodedSide + j + 1], samples[(i + 1) * erodedSide + j + 1]);
+        };
         int[] heights = new int[256], waterLevels = new int[256], ringHeights = new int[18 * 18];
-        for (int i = 0; i < raw.length; i++) ringHeights[i] = raw[i][0];
-        for (int x = 0; x < 16; x++) {
-            for (int z = 0; z < 16; z++) {
-                int c = (x + 1) * 18 + (z + 1);
-                int[] column = contain(raw[c], raw[c - 18], raw[c + 18], raw[c - 1], raw[c + 1]);
-                heights[x * 16 + z] = column[0];
-                waterLevels[x * 16 + z] = column[1];
+        for (int x = -1; x <= 16; x++) {
+            for (int z = -1; z <= 16; z++) {
+                int[] column = containedColumn(x, z, lookup);
+                ringHeights[(x + 1) * 18 + z + 1] = column[0];
+                if (x >= 0 && x < 16 && z >= 0 && z < 16) {
+                    heights[x * 16 + z] = column[0];
+                    waterLevels[x * 16 + z] = column[1];
+                }
             }
         }
         return new ChunkColumns(heights, waterLevels, ringHeights);
@@ -948,8 +1145,17 @@ public final class TectonicTerrain {
 
     /** {base height, eroded height} at a grid point. */
     private double[] erodedParts(double x, double z) {
-        double base = sample(x, z);
-        return new double[]{base, eroded(x, z, base)};
+        double ix = x / SAMPLE_STEP, iz = z / SAMPLE_STEP;
+        return ix == Math.floor(ix) && iz == Math.floor(iz) ? erosionSamples.get((int) ix, 0, (int) iz)
+                : computeErodedParts(x, z);
+    }
+
+    /** The same physical mask is used at every surface sampling level; it is not a routed watercourse. */
+    public double erosionPosition(double x, double z) {
+        double gx = x / SAMPLE_STEP, gz = z / SAMPLE_STEP;
+        int i = (int) Math.floor(gx), j = (int) Math.floor(gz);
+        return bilerp(gx - i, gz - j, erosionSamples.get(i, 0, j)[2], erosionSamples.get(i + 1, 0, j)[2],
+                erosionSamples.get(i, 0, j + 1)[2], erosionSamples.get(i + 1, 0, j + 1)[2]);
     }
 
     /**
@@ -964,7 +1170,7 @@ public final class TectonicTerrain {
     }
 
     /**
-     * Downhill flow gradient {gx, gz} of the broad surface, smooth at the scale of the gullies: central differences
+     * Downhill flow gradient {gx, gz, coherence} of the broad surface, smooth at the scale of the gullies: central differences
      * over +-{@value #FLOW_STEP} blocks on a {@value #FLOW_STEP}-block lattice, interpolated. A gradient taken over
      * a few blocks flips across every kink of the boundary profiles, and in the largest gully octave a flipped
      * direction shifts the stripes by a whole gully: a cliff, which reads as a thin wall.
@@ -975,7 +1181,7 @@ public final class TectonicTerrain {
         double gx = x / FLOW_STEP, gz = z / FLOW_STEP;
         int i = (int) Math.floor(gx), j = (int) Math.floor(gz);
         double fx = gx - i, fz = gz - j;
-        double rx = 0, rz = 0;
+        double rx = 0, rz = 0, energy = 0, absoluteWeight = 0;
         for (int dj = -1; dj <= 2; dj++) {
             double wz = catmullRom(fz, dj);
             double row0 = 0, row1 = 0;
@@ -984,11 +1190,17 @@ public final class TectonicTerrain {
                 double wx = catmullRom(fx, di);
                 row0 += wx * v[0];
                 row1 += wx * v[1];
+                double weight = Math.abs(wx * wz);
+                energy += weight * (v[0] * v[0] + v[1] * v[1]);
+                absoluteWeight += weight;
             }
             rx += wz * row0;
             rz += wz * row1;
         }
-        return new double[]{rx, rz};
+        // Opposing slopes cancel near crests/saddles: stripe orientation is unreliable there even when the
+        // remaining gradient is nonzero. Reuse this traversal to fade erosion rather than raising a narrow fin.
+        double coherence = energy > 1e-12 ? Math.clamp((rx * rx + rz * rz) * absoluteWeight / energy, 0, 1) : 0;
+        return new double[]{rx, rz, coherence};
     }
 
     /** Catmull-Rom weight of lattice point {@code offset} (-1..2) at fraction {@code t} of the cell from point 0. */
@@ -1003,8 +1215,13 @@ public final class TectonicTerrain {
 
     private double[] computeFlow(int i, int j) {
         double x = i * (double) FLOW_STEP, z = j * (double) FLOW_STEP;
-        double west = sampleParts(x - FLOW_STEP, z).broad(), east = sampleParts(x + FLOW_STEP, z).broad();
-        double north = sampleParts(x, z - FLOW_STEP).broad(), south = sampleParts(x, z + FLOW_STEP).broad();
+        // Planet-scale slopes become almost flat on huge maps. Retain physical local drainage directions there
+        // rather than letting a continent's rescaled wavelength disable every local gully octave.
+        double local = 1 - Math.min(1, 1 / scales.planetFactor());
+        Sample w = sampleParts(x - FLOW_STEP, z), e = sampleParts(x + FLOW_STEP, z);
+        Sample n = sampleParts(x, z - FLOW_STEP), s = sampleParts(x, z + FLOW_STEP);
+        double west = TerrainNoise.lerp(local, w.broad(), w.height()), east = TerrainNoise.lerp(local, e.broad(), e.height());
+        double north = TerrainNoise.lerp(local, n.broad(), n.height()), south = TerrainNoise.lerp(local, s.broad(), s.height());
         return new double[]{(east - west) / (2 * FLOW_STEP), (south - north) / (2 * FLOW_STEP)};
     }
 
@@ -1012,7 +1229,8 @@ public final class TectonicTerrain {
      * Erodes {@code height}, with gullies following the smoothed regional slope ({@link #flowGradient}), not every
      * small bump, which would make their direction twitch.
      */
-    private double eroded(double x, double z, double height) {
+    private double[] computeErodedParts(double x, double z) {
+        double height = sample(x, z);
         double[] flow = flowGradient(x, z);
         double gx = flow[0], gz = flow[1];
         // gullies on land only, fading out towards the coast; deeper with taller relief
@@ -1022,12 +1240,14 @@ public final class TectonicTerrain {
         double steepFade = Math.clamp(1.6 - broadSlope, 0, 1);
         // under water, only continental slopes get gullies: submarine canyons cut by sediment flows
         double canyons = 0.6 * smoothstep((seaLevel - 15 - height) / 25) * smoothstep((broadSlope - 0.06) / 0.12);
-        double strength = Math.max(land, canyons) * steepFade * Math.min(1, Math.sqrt(verticalScale) / 2) * erosionStrength;
-        double peak = seaLevel + 220 * verticalScale;
-        double eroded = height + erosion.erode(x, z, height, gx, gz, seaLevel, peak, strength);
+        double strength = Math.max(land, canyons) * steepFade * Math.min(1, Math.sqrt(verticalScale) / 2)
+                * erosionStrength * smoothstep(flow[2]);
+        if (strength > 0.01) strength *= 1.2 - 0.6 * resistance(x, z);
+        ErosionFilter.Sample result = erosion.sample(x, z, gx, gz, strength);
+        double eroded = height + result.displacement();
         // gullies never cut land below sea level (sea-level pits far inland), and canyons never build islands
-        if (height >= seaLevel) return Math.max(eroded, seaLevel);
-        return Math.min(eroded, Math.max(height, seaLevel - 4));
+        double finalHeight = height >= seaLevel ? Math.max(eroded, seaLevel) : Math.min(eroded, Math.max(height, seaLevel - 4));
+        return new double[]{height, finalHeight, result.position()};
     }
 
     /**
@@ -1039,7 +1259,8 @@ public final class TectonicTerrain {
 
     /** Raw height at one sample point. */
     double sample(double x, double z) {
-        return sampleParts(x, z).height();
+        double raw = sampleParts(x, z).height();
+        return glaciationStrength == 0 ? raw : TerrainNoise.lerp(glaciationStrength, raw, glaciers.sample(x, z, raw).height());
     }
 
     Sample sampleParts(double x, double z) {
@@ -1053,6 +1274,10 @@ public final class TectonicTerrain {
         }
 
         PlateNeighbourhood hood = plates(p);
+        double crust = coastalCrust(hood, p);
+        double coastBlend = 0.85 * (1 - smoothstep(Math.abs(crust) / 0.45));
+        double coastDatum = -36 + 54 * smoothstep((crust + 0.18) / 0.36);
+        elevation = TerrainNoise.lerp(coastBlend, elevation, coastDatum);
         BoundaryEffect boundary = boundaries(hood, p);
         elevation += boundary.elevation();
         double broad = elevation;
@@ -1067,18 +1292,27 @@ public final class TectonicTerrain {
         double uplands = smoothstep((character - 0.1) / 0.25);
         double plateau = smoothstep((character - 0.38) / 0.18) * land;
         double hillScale = 0.2 * plains + (1 - plains) * (1 + 1.4 * uplands);
-        double hills = noise.fbm(p, 220, 4, SALT_HILLS) * (3 + 14 * land) * TerrainNoise.lerp(land, 1, hillScale);
+        double recipeWeight = land * (1 - Math.min(1, boundary.mountain() * 2));
+        double hillWavelength = TerrainNoise.lerp(recipeWeight, 220, regions[2]);
+        double hillAmplitude = TerrainNoise.lerp(recipeWeight, 1, regions[3]);
+        double hills = noise.fbm(p, hillWavelength, 4, SALT_HILLS) * hillAmplitude
+                * (3 + 14 * land) * TerrainNoise.lerp(land, 1, hillScale);
         double mountains = boundary.mountain() > 0.01 ? boundary.mountain() * mountainRelief(p, hood.hit().edgeDistance()) * 140 : 0;
+        // Mature interior uplands retain broad worn ridges, rather than borrowing active-belt pinnacles.
+        double maturity = smoothstep((noise.fbm(p, scales.planet(1800), 2, SALT_CHARACTER + 80) - 0.05) / 0.3);
+        double worn = land * uplands * maturity * (1 - Math.min(1, boundary.mountain() * 2));
+        if (worn > 0.01) mountains += 28 * worn * Math.pow(noise.ridged(p, 650, 3, SALT_MOUNTAINS + 90), 0.65);
         // sea floor: abyssal hills aligned with spreading, plus small-scale roughness
         double seabed = (1 - land) * (boundary.fabric() * 9 + noise.fbm(p, 90, 3, SALT_SEABED) * 3);
         double roughness = Math.sqrt(verticalScale);
         double height = seaLevel + (elevation + mountains) * verticalScale + (hills + seabed) * roughness;
         if (plateau > 0 && height > seaLevel) {
             // stepped plateaus with escarpments: a smooth staircase, steep at each step's edge
-            double step = TERRACE_STEP * roughness, relative = height - seaLevel;
+            // Terrace the broad plateau structure, not every local hill: the latter made concentric exposure rings.
+            double step = TERRACE_STEP * roughness, relative = Math.max(0, elevation * verticalScale);
             double level = Math.floor(relative / step), f = relative / step - level;
             double terraced = (level + f * f * f * f) * step;
-            height = seaLevel + TerrainNoise.lerp(plateau, relative, terraced);
+            height += plateau * (terraced - relative);
         }
         return new Sample(height, seaLevel + broad * verticalScale);
     }
@@ -1117,7 +1351,7 @@ public final class TectonicTerrain {
         // projected sites can sit up to half a cell outside their cell box on a sphere
         double reach = nearest + REGION_BLEND + (shape.projection() == WorldShape.Projection.FLAT ? 0 : REGION_SPACING / 2);
         int cx = (int) Math.floor(w.x() / REGION_SPACING), cy = (int) Math.floor(w.y() / REGION_SPACING), cz = (int) Math.floor(w.z() / REGION_SPACING);
-        double weightSum = 0, elevation = 0, hotspot = 0;
+        double weightSum = 0, elevation = 0, hotspot = 0, hillScale = 0, hillAmplitude = 0;
         for (int dx = -2; dx <= 2; dx++) {
             double bx = axisDistance(w.x(), cx + dx);
             if (bx > reach) continue;
@@ -1136,14 +1370,17 @@ public final class TectonicTerrain {
                     weightSum += weight;
                     elevation += weight * r.elevation();
                     hotspot += weight * r.hotspot();
+                    LandformRecipe recipe = LandformRecipe.forProvince(erosionGeology.province(new Geology.ProvinceRef(provinceKey(r), r.type())));
+                    hillScale += weight * recipe.wavelength;
+                    hillAmplitude += weight * recipe.amplitude;
                 }
             }
         }
-        return new double[]{elevation / weightSum, hotspot / weightSum};
+        return new double[]{elevation / weightSum, hotspot / weightSum, hillScale / weightSum, hillAmplitude / weightSum};
     }
 
     /** Distance along one axis from a coordinate to a region cell (0 if inside it). */
-    private static double axisDistance(double v, int cell) {
+    private double axisDistance(double v, int cell) {
         double min = cell * REGION_SPACING, max = min + REGION_SPACING;
         return v < min ? min - v : v > max ? v - max : 0;
     }
@@ -1154,11 +1391,12 @@ public final class TectonicTerrain {
      */
     private double mountainRelief(Vec p, double edgeDistance) {
         // domain-warped ridged noise, gathered into massifs of higher peaks; the erosion filter adds the drainage
-        Vec warped = noise.warp(p, 900, 230, 2, SALT_MOUNTAINS + 70);
-        double peaks = noise.ridged(warped, 340, 5, SALT_MOUNTAINS);
-        double massifs = smoothstep(noise.fbm(p, 1100, 2, SALT_MOUNTAINS + 80) * 0.6 + 0.5);
+        Vec warped = noise.warp(p, scales.mountain(900), scales.mountain(230), 2, SALT_MOUNTAINS + 70);
+        double peaks = noise.ridged(warped, scales.mountain(340), 5, SALT_MOUNTAINS);
+        double massifs = smoothstep(noise.fbm(p, scales.massif(1100), 2, SALT_MOUNTAINS + 80) * 0.6 + 0.5);
         // only a faint, heavily warped grain along the range (smooth, so erosion directions don't jump)
-        double grain = 0.5 + 0.5 * Math.cos(2 * Math.PI * (edgeDistance / 420 + 2.2 * noise.fbm(p, 520, 2, SALT_MOUNTAINS + 50)));
+        double grain = 0.5 + 0.5 * Math.cos(2 * Math.PI * (edgeDistance / scales.mountain(420)
+                + 2.2 * noise.fbm(p, scales.mountain(520), 2, SALT_MOUNTAINS + 50)));
         return Math.clamp(peaks * (0.55 + 0.6 * massifs) + 0.15 * grain * peaks, 0, 1);
     }
 

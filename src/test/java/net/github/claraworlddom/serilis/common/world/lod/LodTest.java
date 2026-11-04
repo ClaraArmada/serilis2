@@ -14,6 +14,27 @@ class LodTest {
     private final LodMesher mesher = new LodMesher(material -> material * 0x404040);
 
     @Test
+    void submergedBedsLoseSkylightWithoutHeightOverflow() {
+        assertEquals(LodColumns.SKY,TerrainLodSampler.submergedLight(80,LodColumns.NONE));
+        assertEquals(LodColumns.SKY,TerrainLodSampler.submergedLight(80,62));
+        assertEquals(12 << 4,TerrainLodSampler.submergedLight(59,62));
+        assertEquals(0,TerrainLodSampler.submergedLight(-69,62));
+        assertEquals(0,TerrainLodSampler.submergedLight(-1_000_000,1_000_000));
+    }
+
+    @Test
+    void compiledSectionsDoNotClaimWaterBeforeItsDrawIsAvailable() {
+        byte[] mask=new byte[8];
+        mask[LodSectionMask.index(0,0,0,2,2)]=(byte)(LodSectionMask.SECTION|LodSectionMask.NATIVE_COLUMN);
+        assertTrue(LodSectionMask.covered(mask,0,0,0,2,2));
+        assertTrue(LodSectionMask.columnReady(mask,0,0,2,2));
+        assertFalse(LodSectionMask.waterCovered(mask,0,0,0,2,2));
+        mask[LodSectionMask.index(0,0,0,2,2)] |= LodSectionMask.WATER_SECTION;
+        assertTrue(LodSectionMask.waterCovered(mask,0,0,0,2,2));
+        assertFalse(LodSectionMask.waterCovered(mask,0,1,0,2,2));
+    }
+
+    @Test
     void keysRoundTrip() {
         Random random = new Random(3);
         for (int i = 0; i < 1000; i++) {
@@ -59,6 +80,20 @@ class LodTest {
             for (int x = -1; x <= LodTile.CELLS; x++) c.addSpan(LodColumns.cell(x, z), height, LodColumns.DEEP, GRASS, DIRT, LodColumns.SKY);
         }
         return c;
+    }
+
+    @Test void wideVerticalMeshesKeepSignedHeights() {
+        for(int height:new int[]{-40000,-8193,8192,40000})for(var style:LodMesher.Style.values()) {
+            LodMesh mesh=mesher.mesh(flat(0,height),style);
+            assertTrue(mesh.opaque.length>0);
+            boolean top=false;
+            for(int v=0;v<mesh.opaque.length;v+=LodMesh.INTS_PER_VERTEX) {
+                int y=mesh.opaque[v+3];
+                assertTrue(Math.abs(y/(double)LodMesh.Y_UNITS-height)<128,"wrapped vertex at "+height);
+                if(y==(height+1)*LodMesh.Y_UNITS)top=true;
+            }
+            assertTrue(top,"lost the surface at "+height);
+        }
     }
 
     @Test
@@ -108,6 +143,31 @@ class LodTest {
         LodMesh mesh = mesher.mesh(c, LodMesher.Style.BLOCKS);
         assertEquals(1, mesh.waterQuads());
         assertEquals(22, (mesh.water[2] >>> 24) & 255);
+    }
+
+    @Test void transparentDeepWaterRetainsARealSeabedAndDoesNotExpandTranslucentQuads() {
+        LodColumns c=flat(4,-220);
+        for(int z=-1;z<=LodTile.CELLS;z++)for(int x=-1;x<=LodTile.CELLS;x++)c.setWater(LodColumns.cell(x,z),62,WATER);
+        LodMesh mesh=mesher.mesh(c,LodMesher.Style.SMOOTH);
+        assertTrue(mesh.opaqueQuads()>0,"transparent water must not expose an omitted ocean floor");
+        assertTrue(mesh.minY<=-220);assertEquals(1,mesh.waterQuads());
+        for(int v=0;v<mesh.water.length;v+=LodMesh.INTS_PER_VERTEX) {
+            assertEquals(0,((mesh.water[v+1]>>>28)&LodMesh.FLAG_EXPAND),"expanded water overlaps and darkens tile joins");
+            assertEquals((62+1)*LodMesh.Y_UNITS-1,mesh.water[v+3]);
+        }
+        assertEquals(0,new LodMesher(m->m*0x404040,false).mesh(c,LodMesher.Style.SMOOTH).opaqueQuads(),"explicit low-cost fallback");
+    }
+
+    @Test void nativeColumnReadinessDoesNotClaimUnmeshedVerticalSections() {
+        int side=3,layers=5;byte[] mask=new byte[side*side*layers];
+        for(int y=0;y<layers;y++)mask[LodSectionMask.index(1,y,1,side,layers)]=(byte)LodSectionMask.NATIVE_COLUMN;
+        mask[LodSectionMask.index(1,2,1,side,layers)] |= LodSectionMask.SECTION;
+        assertTrue(LodSectionMask.columnReady(mask,1,1,side,layers));
+        assertTrue(LodSectionMask.covered(mask,1,2,1,side,layers));
+        assertFalse(LodSectionMask.covered(mask,1,1,1,side,layers));
+        assertFalse(LodSectionMask.columnCovered(mask,1,1,side,layers));
+        assertFalse(LodSectionMask.columnReady(mask,0,1,side,layers));
+        assertFalse(LodSectionMask.columnReady(mask,-1,1,side,layers));
     }
 
     @Test

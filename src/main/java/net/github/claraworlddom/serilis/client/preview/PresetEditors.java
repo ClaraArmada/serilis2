@@ -14,6 +14,7 @@ import net.neoforged.neoforge.client.event.RegisterPresetEditorsEvent;
 @EventBusSubscriber(modid = Serilis.MODID, value = Dist.CLIENT)
 public final class PresetEditors {
     public static final ResourceKey<WorldPreset> TERRAN = ResourceKey.create(Registries.WORLD_PRESET, Identifier.fromNamespaceAndPath(Serilis.MODID, "terran"));
+    public static final ResourceKey<WorldPreset> TERRAN_DEEP = ResourceKey.create(Registries.WORLD_PRESET, Identifier.fromNamespaceAndPath(Serilis.MODID, "terran_deep"));
 
     private PresetEditors() {
     }
@@ -21,5 +22,6 @@ public final class PresetEditors {
     @SubscribeEvent
     public static void register(RegisterPresetEditorsEvent event) {
         event.register(TERRAN, TerrainPreviewScreen::new);
+        event.register(TERRAN_DEEP, TerrainPreviewScreen::new);
     }
 }

@@ -41,11 +41,23 @@ public final class SurfaceFeatures {
      * What a feature sees of one column.
      *
      * @param humidity    moisture availability 0..1
-     * @param slope       steepest height change per block
+     * @param slope       smooth landform gradient magnitude, in blocks per block
      * @param oceanWeight how much of the surroundings is ocean (0..1), for beaches
      */
     public record Column(ColumnProfile profile, int x, int z, double temperature, double humidity, double slope,
-                         boolean sea, double oceanWeight, int seaLevel, double verticalScale) {
+                         boolean sea, double oceanWeight, int seaLevel, double verticalScale, LandformContext landform,
+                         Hydrology.WaterBody waterBody, double erosionPosition) {
+        public Column(ColumnProfile profile, int x, int z, double temperature, double humidity, double slope,
+                      boolean sea, double oceanWeight, int seaLevel, double verticalScale, LandformContext landform,
+                      Hydrology.WaterBody waterBody) {
+            this(profile, x, z, temperature, humidity, slope, sea, oceanWeight, seaLevel, verticalScale, landform,
+                    waterBody, 0);
+        }
+        public Column(ColumnProfile profile, int x, int z, double temperature, double humidity, double slope,
+                      boolean sea, double oceanWeight, int seaLevel, double verticalScale, LandformContext landform) {
+            this(profile, x, z, temperature, humidity, slope, sea, oceanWeight, seaLevel, verticalScale, landform,
+                    sea ? Hydrology.WaterBody.SEA : profile.hasWater() ? Hydrology.WaterBody.RIVER : Hydrology.WaterBody.LAND);
+        }
         /** The rock at the top of the ground. */
         RockType surfaceRock() {
             return RockType.byIndex(profile.rockAt(profile.height()));
@@ -54,6 +66,12 @@ public final class SurfaceFeatures {
         /** A stable per-column random in 0..1. */
         double random(int salt) {
             return TerrainNoise.unit(TerrainNoise.mix(x * 0x9E3779B97F4A7C15L ^ TerrainNoise.mix(z * 0xD1B54A32D192ED03L + salt)));
+        }
+
+        double shelter() {
+            // Curvature still describes cliffs and glacial chutes. Only blend where analytical incision is active.
+            double weight = Math.min(0.5, Math.abs(erosionPosition));
+            return TerrainNoise.lerp(weight, landform.valleyPosition(verticalScale), erosionPosition);
         }
     }
 
@@ -66,7 +84,8 @@ public final class SurfaceFeatures {
 
     /**
      * Snow on cold land (mountains included, as temperature falls with altitude), deeper the colder it is; the
-     * coldest land carries an ice cap of snow over firn over packed ice.
+     * coldest gentle ground carries an ice cap of snow over firn over packed ice. On steep faces, sheltered gullies
+     * retain snow while exposed rock ribs shed it. This is a generation-time retention rule, not ice flow.
      */
     public static final Feature SNOW = new Feature() {
         @Override
@@ -79,6 +98,23 @@ public final class SurfaceFeatures {
             ColumnProfile p = column.profile();
             double t = column.temperature();
             if (p.hasWater() || t >= 0) return;
+            // Retention follows the visible face angle, like the bare-cliff rule. Dividing by relief exaggeration
+            // made steep x4-world ribs behave like gentle ground and buried the reference's branching rock ribs.
+            double slope = column.landform().slope();
+            double steep = Math.clamp((slope - 0.55) / 0.85, 0, 1);
+            double shelter = column.shelter();
+            // A colder climate extends cover onto open slopes; convex ribs stay exposed on steep faces.
+            double poleward = Math.sin(column.landform().aspect()) * (column.z() < 0 ? -1 : 1);
+            double retention = 1 - steep + steep * (shelter - 0.12 + Math.min(0.25, -t / 80)
+                    + 0.06 * poleward);
+            if (retention <= 0.08) return;
+            if (steep > 0.25) {
+                int depth = (int) Math.clamp(Math.ceil(retention * (1 + -t / 5)), 1, 4);
+                int[] layers = new int[depth];
+                Arrays.fill(layers, Material.SNOW.id());
+                p.cap(p.height(), layers);
+                return;
+            }
             if (t < -16) {
                 int firn = t < -24 ? 3 : 2;
                 int packed = (int) Math.min(6, 2 + (-16 - t) / 4);
@@ -149,14 +185,55 @@ public final class SurfaceFeatures {
                 else bed = soil(SoilType.RED_CLAY);
             } else {
                 // fresh water: rivers are shallow and run over gravel; lakes collect silt, then clay
-                if (depth <= 4) bed = Material.GRAVEL.with(rock.ordinal());
-                else if (depth <= 12) bed = soil(SoilType.SILT);
+                if (column.waterBody() == Hydrology.WaterBody.RIVER && column.landform().slope() > 0.08 * v) {
+                    bed = Material.GRAVEL.with(rock.ordinal());
+                } else if (depth <= 12) bed = soil(SoilType.SILT);
                 else bed = soil(SoilType.CLAY);
             }
             int thickness = Math.min(depth > 1 ? 3 : 2, 1 + (int) Math.round(Math.sqrt(v)));
             int[] layers = new int[thickness];
             Arrays.fill(layers, bed);
             p.cap(p.height(), layers);
+        }
+    };
+
+    /** Evaporites on closed arid basin floors; never a blanket over ordinary deserts. */
+    public static final Feature PLAYA = new Feature() {
+        @Override
+        public boolean appliesTo(Summary summary) {
+            return summary.anyLand();
+        }
+
+        @Override
+        public void apply(Column c) {
+            if (!c.profile().hasWater() && c.waterBody() == Hydrology.WaterBody.PLAYA && c.slope() < 0.3) {
+                c.profile().cap(c.profile().height(), Material.ROCK.with(RockType.ROCK_SALT.ordinal()), soil(SoilType.CLAY), soil(SoilType.SILT));
+            }
+        }
+    };
+
+    /** Debris where a moderate slope bends up into a cliff, using the terrain's fall-line curvature. */
+    public static final Feature CLIFF_DEBRIS = new Feature() {
+        @Override
+        public boolean appliesTo(Summary summary) {
+            return summary.anyLand();
+        }
+
+        @Override
+        public void apply(Column c) {
+            if (c.profile().hasWater() || c.temperature() < -16 || c.slope() < 0.15 || c.slope() > BARE_SLOPE) return;
+            LandformContext f = c.landform();
+            double along = f.curvature() - f.crossSlopeCurvature();
+            double apron = Math.clamp(24 * along / c.verticalScale(), 0, 1);
+            if (c.random(33) >= smooth((apron - 0.08) / 0.25)) return;
+            int gravel = Material.GRAVEL.with(c.surfaceRock().ordinal());
+            int[] layers = new int[1 + (int) Math.round(apron * 2)];
+            Arrays.fill(layers, gravel);
+            c.profile().cap(c.profile().height(), layers);
+            if (c.temperature() >= 0 && c.random(31) < 0.025 * apron) {
+                int facing = (int) (c.random(32) * 4);
+                c.profile().cap(c.profile().height() + 1, Material.BOULDER.with(c.surfaceRock().ordinal() | facing << 5));
+            }
         }
     };
 
@@ -171,7 +248,10 @@ public final class SurfaceFeatures {
         public void apply(Column column) {
             ColumnProfile p = column.profile();
             double t = column.temperature(), h = column.humidity(), slope = column.slope();
-            if (p.hasWater() || t < -16 || slope > BARE_SLOPE) return; // ice sheets and cliffs: bare
+            if (p.hasWater() || t < -16) return;
+            // Weathered cover thins out across a slope interval. Integer one-block height differences used to
+            // switch entire strips between rock, scree and soil at once; the shared smooth slope avoids that grid.
+            if (column.random(41) >= 1 - smooth((slope - BARE_SLOPE + 0.25) / 0.5)) return;
             RockType rock = column.surfaceRock();
             int height = p.height();
             double thick = Math.sqrt(column.verticalScale());
@@ -179,11 +259,13 @@ public final class SurfaceFeatures {
             int sand = Material.SAND.with(rock.sand().ordinal());
             double looseChance, boulderChance = 0;
 
-            if (slope > SCREE_SLOPE) {
+            double beach = smooth((column.seaLevel() + 1 + Math.round(thick) - height) / 4.0)
+                    * smooth((column.oceanWeight() - 0.08) / 0.08) * (1 - smooth((slope - 0.65) / 0.5));
+            if (column.random(42) < smooth((slope - SCREE_SLOPE + 0.2) / 0.4)) {
                 p.cap(height, gravel, gravel);
                 looseChance = 0.06;
                 boulderChance = 0.012;
-            } else if (height <= column.seaLevel() + 1 + Math.round(thick) && column.oceanWeight() > 0.12 && slope < 0.9) {
+            } else if (column.random(43) < beach) {
                 p.cap(height, sand, sand, sand); // beach
                 looseChance = 0.004;
             } else if (h < 0.16 && t > 10) {
@@ -191,7 +273,15 @@ public final class SurfaceFeatures {
                 looseChance = 0.01;
             } else {
                 int depth = (int) Math.clamp(1 + Math.round(3.2 * h * (1 - slope / SCREE_SLOPE)), 1, 4);
-                int top = soil(soilFor(rock, column, t, h, slope, thick));
+                // A narrow seeded ecotone between climate-selected soil types, retaining the original climate
+                // for thickness, frozen ground and peat. The weathering changes; the bedrock contact stays intact.
+                double soilTemperature = t + (column.random(44) - 0.5) * 2;
+                double soilHumidity = Math.clamp(h + (column.random(45) - 0.5) * 0.08, 0, 1);
+                int top = soil(soilFor(rock, column, soilTemperature, soilHumidity, slope, thick));
+                // Fine sediment collects in sheltered, humid hollows instead of being scattered by another noise mask.
+                if (h > 0.55 && slope < 0.35 && column.shelter() > 0.3) {
+                    top = soil(h > 0.8 ? SoilType.SILTY_CLAY : SoilType.SILT);
+                }
                 int[] layers = new int[depth];
                 Arrays.fill(layers, top);
                 if (t > -4 && t < 14 && h > 0.72 && slope < 0.12) {
@@ -217,7 +307,7 @@ public final class SurfaceFeatures {
         }
     };
 
-    public static final List<Feature> ALL = List.of(SNOW, ICE, WATER_BEDS, GROUND);
+    public static final List<Feature> ALL = List.of(SNOW, ICE, WATER_BEDS, PLAYA, CLIFF_DEBRIS, GROUND);
 
     private SurfaceFeatures() {
     }
@@ -231,6 +321,11 @@ public final class SurfaceFeatures {
 
     static int soil(SoilType soil) {
         return Material.SOIL.with(soil.ordinal());
+    }
+
+    private static double smooth(double t) {
+        t = Math.clamp(t, 0, 1);
+        return t * t * (3 - 2 * t);
     }
 
     /** The soil that forms on a rock in a climate. */

@@ -31,7 +31,7 @@ public final class WrapEvents {
             if (SerilisConfig.shareTerrainWithClients() && level.getChunkSource().getGenerator() instanceof SLChunkGenerator generator) {
                 RandomState random = level.getChunkSource().randomState();
                 PacketDistributor.sendToPlayer(player, new TerrainParamsPayload(level.dimension().identifier(), SLChunkGenerator.terrainSeed(random),
-                        generator.getSeaLevel(), generator.shape(), generator.verticalScale(), generator.erosionStrength()));
+                        generator.getSeaLevel(), generator.shape(), generator.verticalScale(), generator.erosionStrength(), generator.generationRevision()));
             }
         }
     }

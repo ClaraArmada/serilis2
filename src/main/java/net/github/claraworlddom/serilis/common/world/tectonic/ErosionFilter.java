@@ -53,7 +53,15 @@ public final class ErosionFilter {
      * @param peak   height of the surrounding peaks, where gullies start (fade towards crisp ridges)
      */
     public double erode(double x, double z, double height, double gx, double gz, double valley, double peak, double strength) {
-        if (strength <= 0) return 0;
+        return sample(x, z, gx, gz, strength).displacement();
+    }
+
+    /** Shared shape signals from the same octave traversal. Positive position denotes an incised stripe.
+     * The gradient is the filter's directional approximation, not an exact derivative of the final terrain. */
+    public record Sample(double displacement, double position, double dx, double dz) {}
+
+    public Sample sample(double x, double z, double gx, double gz, double strength) {
+        if (strength <= 0) return new Sample(0, 0, gx, gz);
         double slope = Math.sqrt(gx * gx + gz * gz);
         // fade target starts neutral, so gullies are centred on the input surface (ridges up, channels down) instead
         // of lifting or sinking whole slopes; it then follows each octave's result ("stacked fading")
@@ -62,6 +70,7 @@ public final class ErosionFilter {
         double offset = 0;
         double wavelength = BASE_WAVELENGTH;
         double depthRatio = DEPTH_RATIO;
+        double position = 0, weight = 0;
 
         for (int octave = 0; octave < OCTAVES; octave++) {
             // stripes run downhill along the current gradient, which includes the walls of the larger gullies:
@@ -74,6 +83,8 @@ public final class ErosionFilter {
             double acrossX = dirZ, acrossZ = -dirX;
             double[] gully = phacelle(x, z, acrossX, acrossZ, wavelength, SALT + octave * 101);
             double cos = gully[0], sin = gully[1];
+            position -= cos * octaveMask;
+            weight += octaveMask;
             // blend the gully profile towards the fade target where the mask is low (flat ground)
             double faded = TerrainNoise.lerp(octaveMask, fadeTarget, cos);
             offset += (faded - fadeTarget) * wavelength * depthRatio;
@@ -88,7 +99,7 @@ public final class ErosionFilter {
             wavelength *= LACUNARITY;
             depthRatio *= DEPTH_FALLOFF;
         }
-        return offset * strength;
+        return new Sample(offset * strength, weight > 0 ? position / weight * Math.min(1, strength) : 0, gx, gz);
     }
 
     /**
