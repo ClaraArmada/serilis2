@@ -4,5 +4,137 @@
     "sounds": [
       "serilis:rocks_hitting"
     ]
+  },
+  "organism.cilia": {
+    "subtitle": "sounds.serilis.organism.cilia",
+    "sounds": [
+      "serilis:organism/cilia_1",
+      "serilis:organism/cilia_2",
+      "serilis:organism/cilia_3",
+      "serilis:organism/cilia_4",
+      "serilis:organism/cilia_5",
+      "serilis:organism/cilia_6"
+    ]
+  },
+  "organism.stroke": {
+    "subtitle": "sounds.serilis.organism.stroke",
+    "sounds": [
+      "serilis:organism/stroke_1",
+      "serilis:organism/stroke_2",
+      "serilis:organism/stroke_3",
+      "serilis:organism/stroke_4",
+      "serilis:organism/stroke_5",
+      "serilis:organism/stroke_6"
+    ]
+  },
+  "organism.stroke_soft": {
+    "subtitle": "sounds.serilis.organism.stroke_soft",
+    "sounds": [
+      "serilis:organism/stroke_soft_1",
+      "serilis:organism/stroke_soft_2",
+      "serilis:organism/stroke_soft_3",
+      "serilis:organism/stroke_soft_4"
+    ]
+  },
+  "organism.click": {
+    "subtitle": "sounds.serilis.organism.click",
+    "sounds": [
+      "serilis:organism/click_1",
+      "serilis:organism/click_2",
+      "serilis:organism/click_3",
+      "serilis:organism/click_4",
+      "serilis:organism/click_5"
+    ]
+  },
+  "organism.ripple": {
+    "subtitle": "sounds.serilis.organism.ripple",
+    "sounds": [
+      "serilis:organism/ripple_1",
+      "serilis:organism/ripple_2",
+      "serilis:organism/ripple_3",
+      "serilis:organism/ripple_4"
+    ]
+  },
+  "organism.scrape": {
+    "subtitle": "sounds.serilis.organism.scrape",
+    "sounds": [
+      "serilis:organism/scrape_1",
+      "serilis:organism/scrape_2",
+      "serilis:organism/scrape_3",
+      "serilis:organism/scrape_4",
+      "serilis:organism/scrape_5"
+    ]
+  },
+  "organism.squelch": {
+    "subtitle": "sounds.serilis.organism.squelch",
+    "sounds": [
+      "serilis:organism/squelch_1",
+      "serilis:organism/squelch_2",
+      "serilis:organism/squelch_3",
+      "serilis:organism/squelch_4",
+      "serilis:organism/squelch_5"
+    ]
+  },
+  "organism.gulp": {
+    "subtitle": "sounds.serilis.organism.gulp",
+    "sounds": [
+      "serilis:organism/gulp_1",
+      "serilis:organism/gulp_2",
+      "serilis:organism/gulp_3"
+    ]
+  },
+  "organism.bubble": {
+    "subtitle": "sounds.serilis.organism.bubble",
+    "sounds": [
+      "serilis:organism/bubble_1",
+      "serilis:organism/bubble_2",
+      "serilis:organism/bubble_3",
+      "serilis:organism/bubble_4",
+      "serilis:organism/bubble_5",
+      "serilis:organism/bubble_6"
+    ]
+  },
+  "organism.plop": {
+    "subtitle": "sounds.serilis.organism.plop",
+    "sounds": [
+      "serilis:organism/plop_1",
+      "serilis:organism/plop_2",
+      "serilis:organism/plop_3",
+      "serilis:organism/plop_4"
+    ]
+  },
+  "lava.hiss": {
+    "subtitle": "sounds.serilis.lava.hiss",
+    "sounds": [
+      "serilis:lava/hiss_1",
+      "serilis:lava/hiss_2",
+      "serilis:lava/hiss_3",
+      "serilis:lava/hiss_4"
+    ]
+  },
+  "lava.boil": {
+    "subtitle": "sounds.serilis.lava.boil",
+    "sounds": [
+      "serilis:lava/boil_1",
+      "serilis:lava/boil_2",
+      "serilis:lava/boil_3"
+    ]
+  },
+  "lava.quench": {
+    "subtitle": "sounds.serilis.lava.quench",
+    "sounds": [
+      "serilis:lava/quench_1",
+      "serilis:lava/quench_2",
+      "serilis:lava/quench_3",
+      "serilis:lava/quench_4"
+    ]
+  },
+  "lava.pop": {
+    "subtitle": "sounds.serilis.lava.pop",
+    "sounds": [
+      "serilis:lava/pop_1",
+      "serilis:lava/pop_2",
+      "serilis:lava/pop_3"
+    ]
   }
 }

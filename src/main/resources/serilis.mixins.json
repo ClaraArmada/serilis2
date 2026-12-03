@@ -38,7 +38,18 @@
     "wrap.SkyLightEngineWrapMixin",
     "wrap.StaticCache2DWrapMixin",
     "wrap.TrackedEntityWrapMixin",
-    "wrap.WorldGenRegionWrapMixin"
+    "wrap.WorldGenRegionWrapMixin",
+    "sky.AttributeTrackSamplerMixin",
+    "temperature.PrecipitationMixin",
+    "temperature.IceBlockMixin",
+    "temperature.SnowLayerBlockMixin",
+    "temperature.LavaFluidMixin",
+    "weather.ServerLevelWeatherMixin",
+    "weather.ServerLevelWeatherInvoker",
+    "weather.LevelWeatherMixin",
+    "weather.FireBlockWeatherMixin",
+    "temperature.MagmaBlockMixin",
+    "wind.LevelWindMixin"
   ],
   "client": [
     "client.SectionOcclusionGraphMixin",
@@ -53,7 +64,13 @@
     "lod.LevelRendererLodPassMixin",
     "lod.ClientLevelLodMixin",
     "lod.OptionsSubScreenAccessor",
-    "lod.VideoSettingsScreenLodMixin"
+    "lod.VideoSettingsScreenLodMixin",
+    "sky.SkyRendererMixin",
+    "client.weather.ClientLevelWeatherMixin",
+    "client.weather.CloudRendererMixin",
+    "client.FluidRendererWaterMixin",
+    "client.wind.ParticleWindMixin",
+    "client.wind.ParticleGroupWindMixin"
   ],
   "injectors": {
     "defaultRequire": 1

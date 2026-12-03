@@ -53,6 +53,25 @@ final class CoastalLandforms {
                 blend(fx, fz, a.wall, b.wall, c.wall, d.wall));
     }
 
+    /** Beach sand reaches this many blocks inland of the routed shoreline, fading out over {@link #BEACH_FADE} more. */
+    static final double BEACH_WIDTH = 40, BEACH_FADE = 24;
+
+    /**
+     * The ocean weight that decides beaches (revision 11+), cut to zero more than {@link #BEACH_WIDTH} blocks inland
+     * of the shoreline. Real beaches are tens of metres to a few hundred wide; the routing grid's ocean weight falls
+     * off over a fraction of a cell, which on an Earth-sized planet is tens of kilometres, so the whole coastal
+     * lowland became beach sand. Sea-side columns (islands, the far side of the coarse shoreline) keep their weight.
+     */
+    double beachOcean(double x, double z, double ocean) {
+        if (ocean <= 0 || ocean >= 0.5) return ocean;
+        // the weight falls by about one per routing cell: far inland, skip the (cold, costly) shore-distance lattice
+        Hydrology hydro = terrain.hydrology();
+        if (hydro != null && (0.5 - ocean) * hydro.routingCellSize() * 0.5 > BEACH_WIDTH + BEACH_FADE) return 0;
+        double inland = -sample(x, z).distance;
+        double t = Math.clamp((inland - BEACH_WIDTH) / BEACH_FADE, 0, 1);
+        return ocean * (1 - t * t * (3 - 2 * t));
+    }
+
     static boolean cliffRock(RockType rock) {
         return switch (rock) {
             case SHALE, CLAYSTONE, ROCK_SALT, COAL, ANTHRACITE, GRAPHITE -> false;

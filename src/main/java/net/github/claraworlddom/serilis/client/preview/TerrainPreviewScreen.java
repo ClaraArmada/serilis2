@@ -4,10 +4,11 @@ import com.mojang.blaze3d.platform.NativeImage;
 import net.github.claraworlddom.serilis.Serilis;
 import net.github.claraworlddom.serilis.client.MaterialColours;
 import net.github.claraworlddom.serilis.client.SerilisClientConfig;
+import net.github.claraworlddom.serilis.common.world.preview.PreviewSampler;
 import net.github.claraworlddom.serilis.common.world.preview.ProgressivePreview;
 import net.github.claraworlddom.serilis.common.world.SLChunkGenerator;
 import net.github.claraworlddom.serilis.common.world.tectonic.ClimateModel;
-import net.github.claraworlddom.serilis.common.world.tectonic.ColumnProfile;
+import net.github.claraworlddom.serilis.common.world.tectonic.Period;
 import net.github.claraworlddom.serilis.common.world.tectonic.TerrainSections;
 import net.github.claraworlddom.serilis.common.world.tectonic.WorldShape;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -47,8 +48,18 @@ import java.util.concurrent.ThreadPoolExecutor;
  */
 public class TerrainPreviewScreen extends Screen {
     private static final Identifier TEXTURE_ID = Identifier.fromNamespaceAndPath(Serilis.MODID, "dynamic/terrain_preview");
-    private static final ThreadPoolExecutor PREVIEW_WORKERS = (ThreadPoolExecutor) Executors.newFixedThreadPool(4,
+    private static final ThreadPoolExecutor PREVIEW_WORKERS = (ThreadPoolExecutor) Executors.newFixedThreadPool(SerilisClientConfig.previewThreads() + 1,
             Thread.ofPlatform().daemon().name("serilis-preview-", 0).factory());
+    /**
+     * Terrains of the last few previews (seed and generator settings), so going back to one (cancelling the size
+     * screen, cycling the period round, retyping a seed) doesn't route its rivers again (seconds of work).
+     */
+    private static final Map<String, TerrainSections> TERRAINS = new java.util.LinkedHashMap<>(8, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, TerrainSections> eldest) {
+            return size() > 3;
+        }
+    };
     /** Area shown for unbounded flat worlds, in blocks. */
     private static final int UNBOUNDED_SPAN = 16384;
     // layout, in GUI pixels
@@ -122,6 +133,17 @@ public class TerrainPreviewScreen extends Screen {
         }
         if (generator != null) addRenderableWidget(Button.builder(Component.translatable("serilis.world_size.title"),
                 b -> minecraft.gui.setScreen(new WorldSizeScreen(parent, generator))).bounds(sideX, y + 4, SIDEBAR, 18).build());
+        if (generator != null) {
+            // the geological period: Cenozoic (modern), Early Ediacaran (mats, first multicellular life), Tonian (microbes)
+            SLChunkGenerator current = generator;
+            Period period = current.period();
+            addRenderableWidget(Button.builder(Component.translatable("serilis.period.button", Component.translatable(period.translationKey())), b -> {
+                SLChunkGenerator changed = current.withPeriod(period.next());
+                parent.getUiState().updateDimensions((registries, dimensions) -> dimensions.replaceOverworldGenerator(registries, changed));
+                minecraft.gui.setScreen(new TerrainPreviewScreen(parent, parent.getUiState().getSettings()));
+            }).bounds(sideX, y + 26, SIDEBAR, 18).tooltip(net.minecraft.client.gui.components.Tooltip.create(
+                    Component.translatable(period.translationKey() + ".tooltip"))).build());
+        }
 
         int footerY = this.height - FOOTER + 5;
         int seedWidth = Math.min(180, Math.max(90, this.width - 2 * MARGIN - 2 * 100 - 16));
@@ -170,11 +192,10 @@ public class TerrainPreviewScreen extends Screen {
         int generation = ++renderGeneration;
         PREVIEW_WORKERS.getQueue().clear(); // coalesce revisions; cancelled renders must not retain an unbounded queue
         WorldShape shape = generator.shape();
-        var noises = context.worldgenLoadContext().lookupOrThrow(Registries.NOISE);
-        terrain = generator.terrainForSeed(noises, seed,
-                SerilisClientConfig.previewClimateCache() ? SerilisClientConfig.previewClimateCells() : 0,
-                SerilisClientConfig.previewCaveRegions());
+        terrain = previewTerrain();
         climate = generator.climateFor(terrain);
+        // route the rivers right away on a worker (samples wait for it anyway); the legend says so meanwhile
+        TectonicTerrainHolder.prepare(terrain, PREVIEW_WORKERS);
 
         double spanX = shape.bounded() ? shape.width() : UNBOUNDED_SPAN;
         double spanZ = shape.bounded() ? shape.height() : UNBOUNDED_SPAN;
@@ -191,13 +212,14 @@ public class TerrainPreviewScreen extends Screen {
         }
         texture.getPixels().fillRect(0, 0, width, height, 0);
         textureDirty = true;
-        heights = new double[width * height];
-        waterLevels = new int[width * height];
-        surfaces = new int[width * height];
-        temperature = new float[width * height];
-        humidity = new float[width * height];
-        windX = new float[width * height];
-        windZ = new float[width * height];
+        PreviewSampler sampler = new PreviewSampler(terrain, climate, width, height, blocksPerPixel);
+        heights = sampler.heights;
+        waterLevels = sampler.waterLevels;
+        surfaces = sampler.surfaces;
+        temperature = sampler.temperature;
+        humidity = sampler.humidity;
+        windX = sampler.windX;
+        windZ = sampler.windZ;
         rowDone = new AtomicIntegerArray(height);
         nextRowToColour = 0;
         arrowsDrawn = false;
@@ -208,30 +230,41 @@ public class TerrainPreviewScreen extends Screen {
         displayedSteps = new int[height];
         recolourRow = -1;
 
-        // Workers share rows; captured arrays and transforms belong only to this revision.
-        TerrainSections terrain = this.terrain;
-        ClimateModel climate = this.climate;
-        double[] heights = this.heights;
-        int[] waterLevels = this.waterLevels;
-        int[] surfaces = this.surfaces;
-        float[] temperature = this.temperature, humidity = this.humidity, windX = this.windX, windZ = this.windZ;
-        double bpp = blocksPerPixel;
+        // Workers share rows; the sampler's arrays belong only to this revision.
         preview = new ProgressivePreview(width, height, SerilisClientConfig.previewThreads(), PREVIEW_WORKERS,
-                () -> renderGeneration != generation, (x, z) -> {
-                    int i = z * width + x;
-                    double bx = (x + 0.5 - width / 2.0) * bpp, bz = (z + 0.5 - height / 2.0) * bpp;
-                    int[] column = terrain.terrain().sampleColumn(bx, bz);
-                    heights[i] = column[0];
-                    waterLevels[i] = column[1];
-                    ColumnProfile profile = terrain.profile(bx, bz, column[0], column[1], Math.max(8, bpp));
-                    surfaces[i] = profile.surfaceMaterial();
-                    ClimateModel.Climate c = climate.climateAt(bx, bz, profile.topNonAirY());
-                    temperature[i] = (float) c.temperature();
-                    humidity[i] = (float) c.humidity();
-                    windX[i] = (float) c.wind().x();
-                    windZ[i] = (float) c.wind().z();
-                });
+                () -> renderGeneration != generation, sampler);
         preview.start(SerilisClientConfig.previewProgressive());
+    }
+
+    /** The terrain for the current seed and settings, from the last few previews if it was shown recently. */
+    private TerrainSections previewTerrain() {
+        int cells = SerilisClientConfig.previewClimateCache() ? SerilisClientConfig.previewClimateCells() : 0;
+        int caves = SerilisClientConfig.previewCaveRegions();
+        String key = seed + "|" + generator.getSeaLevel() + "|" + generator.shape() + "|" + generator.verticalScale() + "|"
+                + generator.erosionStrength() + "|" + generator.generationRevision() + "|" + generator.period() + "|" + cells + "|" + caves;
+        synchronized (TERRAINS) {
+            TerrainSections known = TERRAINS.get(key);
+            if (known != null) return known;
+        }
+        var noises = context.worldgenLoadContext().lookupOrThrow(Registries.NOISE);
+        TerrainSections made = generator.terrainForSeed(noises, seed, cells, caves);
+        synchronized (TERRAINS) {
+            TERRAINS.put(key, made);
+        }
+        return made;
+    }
+
+    /** Starts routing a terrain's rivers in the background, once. */
+    private static final class TectonicTerrainHolder {
+        private static final java.util.Set<TerrainSections> STARTED = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+        static void prepare(TerrainSections terrain, java.util.concurrent.Executor executor) {
+            if (terrain.terrain().hydrologyReady()) return;
+            synchronized (STARTED) {
+                if (!STARTED.add(terrain)) return;
+            }
+            executor.execute(() -> terrain.terrain().hydrology());
+        }
     }
 
     private double blockX(double pixelX) {
@@ -449,7 +482,8 @@ public class TerrainPreviewScreen extends Screen {
         switch (mode) {
             case TERRAIN -> {
                 if (commonSurfaces.isEmpty()) {
-                    graphics.text(this.font, Component.translatable("serilis.preview.rendering"), x, y, TEXT);
+                    graphics.text(this.font, Component.translatable(terrain != null && !terrain.terrain().hydrologyReady()
+                            ? "serilis.preview.routing" : "serilis.preview.rendering"), x, y, TEXT);
                     return y + 10;
                 }
                 for (int[] entry : commonSurfaces) {

@@ -22,6 +22,10 @@ public abstract class LevelRendererLodPassMixin {
     @ModifyVariable(method="lambda$addMainPass$0",ordinal=0,
             at=@At(value="INVOKE",target="Lnet/minecraft/client/renderer/LevelRenderer;executeSolid(Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;Lcom/mojang/renderpearl/api/commands/RenderPass;)V",shift=At.Shift.AFTER))
     private RenderPass serilis$insertDistantTerrain(RenderPass pass, @Local RenderTarget target) {
-        return LodManager.afterOpaque(pass,target,levelRenderState.cameraRenderState);
+        // distant terrain, then organisms (each closes the pass it is given and hands back a resumed one)
+        RenderPass afterTerrain = LodManager.afterOpaque(pass,target,levelRenderState.cameraRenderState);
+        RenderPass afterOrganisms = net.github.claraworlddom.serilis.client.organisms.OrganismRenderer.afterOpaque(afterTerrain,target,levelRenderState.cameraRenderState);
+        // then the planetary weather's clouds, over the opaque world and distant terrain, under water and other translucent things
+        return net.github.claraworlddom.serilis.client.weather.SerilisClouds.afterOpaque(afterOrganisms,target,levelRenderState.cameraRenderState);
     }
 }

@@ -58,9 +58,70 @@ public final class Strata {
         return false;
     }
 
+    /**
+     * This column in a barren world: everything plants and animals make is something else. Shell and reef limestone
+     * becomes dolomite (microbial and chemical carbonate), chalk and siliceous ooze (chert outside the ancient
+     * packages) become pelagic claystone, coal becomes shale, and its metamorphic forms slate and phyllite.
+     */
+    Strata barren(int ancientOrder) {
+        byte[] mapped = rocks.clone();
+        boolean changed = false;
+        for (int k = 0; k < mapped.length; k++) {
+            RockType rock = RockType.byIndex(mapped[k] & 255), to = switch (rock) {
+                case LIMESTONE -> RockType.DOLOMITE;
+                case CHALK -> RockType.CLAYSTONE;
+                case CHERT -> Formation.order(formations[k]) == ancientOrder ? rock : RockType.CLAYSTONE;
+                case COAL -> RockType.SHALE;
+                case ANTHRACITE -> RockType.SLATE;
+                case GRAPHITE -> RockType.PHYLLITE;
+                default -> rock;
+            };
+            if (to != rock) {
+                mapped[k] = (byte) to.ordinal();
+                changed = true;
+            }
+        }
+        return changed ? new Strata(bottoms, mapped, formations) : this;
+    }
+
+    /** Lowest y of layer {@code k} (0 is the deepest, reaching down without end). */
+    int layerBottom(int k) {
+        return bottoms[k];
+    }
+
+    /** Highest y of layer {@code k}. */
+    int layerTop(int k) {
+        return k + 1 < bottoms.length ? bottoms[k + 1] - 1 : Integer.MAX_VALUE;
+    }
+
+    int layerRock(int k) {
+        return rocks[k] & 255;
+    }
+
+    long layerFormation(int k) {
+        return formations[k];
+    }
+
     public long formationAt(int y) {
         for (int k = bottoms.length - 1; k > 0; k--) if (y >= bottoms[k]) return formations[k];
         return formations[0];
+    }
+
+    /**
+     * The layer contact (the bottom y of a layer, i.e. where the rock changes) nearest to {@code y} within
+     * {@code range} blocks, or {@link Integer#MIN_VALUE} if there is none: intrusions spread along such surfaces.
+     */
+    int contactNear(int y, int range) {
+        int best = Integer.MIN_VALUE;
+        long bestDistance = (long) range + 1;
+        for (int k = 1; k < bottoms.length; k++) {
+            long d = Math.abs((long) bottoms[k] - y);
+            if (d < bestDistance && rocks[k] != rocks[k - 1]) {
+                bestDistance = d;
+                best = bottoms[k];
+            }
+        }
+        return best;
     }
 
     /** Contiguous soluble host around y, capped without walking blocks or allocating a voxel volume. */

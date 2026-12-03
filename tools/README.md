@@ -74,6 +74,34 @@ world seed 777 has terrain seed `6349830439679693665`. Most tools assume the def
   records newly deep water samples and water-level steps for inspection.
 - `diag/SnowStudy seed outDir` — fixed-budget cold-face scout and actual surface rules at 8/16/32-block derivative
   spacings, with the same exact column heights. Outputs snow masks and concave/convex retention statistics.
+- `diag/Scenes` — pinned reference scenes ([docs/reference-scenes.md](../docs/reference-scenes.md)):
+  `run docs/reference-scenes.tsv outDir [revision] [scene...]` renders each scene's exact 768-block map, 6 km context,
+  rock section, heights, checksum, timings and centre-column stages; `compare dirA dirB outDir` writes height
+  differences and before/after/difference images; `scout seed revision` finds fold-belt, fault-block, spine and
+  playa candidates; `explain seed revision x z` prints one column's generation stages; `transect`, `relief`
+  (neutral hillshade), `streams` (local stream branches per routing cell) and `coverage` (land share with structural
+  relief) support tuning. Revision defaults to the latest. Volcanism (revision 5+): `volcanoes seed revision [width]`
+  lists every volcano; `aquifers seed revision x0 z0 x1 z1` lists aquifers, cenotes and springs; `surface seed revision
+  x z size out.png` draws exact surface materials at one block per pixel (lake floors shown under a blue tint) and counts
+  deposits; `deepsection seed revision x z width yBottom yTop out.png` draws a deep section at two blocks per pixel;
+  `find seed revision feature x z [count [radius]]` lists the nearest examples of a feature (as `/serilis find` in game).
+- `b3d.sh seed revision x z size yBottom yTop out.png [all|special] [yaw pitch]` (`diag/Blocks3D`) — the exact blocks
+  of a small box in 3D: boulders, tors, stromatolite heads, nodules; `special` shows only deposits, melt, mush and ore
+  rocks under a translucent ground skin.
+- `python tools/strom_render.py <assets root> out.png [old|new] [heads]` — living stromatolite forms drawn from the
+  generated block models (`gradlew generateAssets`, root `build/generated/serilis-assets`), half-pixel voxels in
+  isometric view: lone heads, columns, pairs, clumps and a block over a gap, joined by the current rule (`new`) or
+  the old any-neighbour rule (`old`); `heads` draws every head variant larger.
+- `diag/Plumbing3D seed revision x z size out.png [yaw pitch [yBottom yTop [exaggeration]]]` — a 3D block diagram of
+  the melt, crystal mush and aquifer water under a place, the terrain as a translucent skin (2× vertical by default).
+- `diag/RevisionChecksum seed revision [columns]` — heights/water/material checksum using only long-standing API.
+  Compile it against an older checkout's classes too: identical output shows a change left that revision untouched.
+  `diag/EarthChecksum seed revision period width [columns]` does the same for any planet width and period.
+- `diag/EarthGeo` — the Scenes checks at any planet width and period (Scenes assumes the 32768 planet):
+  `explain|line|stage|relief|surface|perf seed revision period width x z ...` (see the source for each mode's
+  arguments). `relief` draws distant-terrain heights, `surface` exact top materials at any blocks per pixel, `stage`
+  one `explain` stage as grey, `perf` the `perfTest` measures for two revisions in one process. A world seed's terrain
+  seed is `SLChunkGenerator.terrainSeed` (Xoroshiro, `serilis:terrain`): 777 → 6349830439679693665.
 - `diag/TerrainCostStudy seed outFile x z` — 16 adjacent cold-local footprints, then the same 16 through the complete
   footprint cache; separates routing startup and reports median/max milliseconds. The second pass measures cached
   lookups, not warmed rebuilds. This is an offline generation check, not frame time.

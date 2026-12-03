@@ -16,7 +16,7 @@ public final class ClimateModel {
     static final double EQUATOR_TEMPERATURE = 27;
     static final double POLE_TEMPERATURE = -27;
     /** Cooling per block above sea level (relief is exaggerated, so this is steeper than real air). */
-    static final double LAPSE_RATE = 0.035;
+    public static final double LAPSE_RATE = 0.035;
     static final double OCEAN_TEMPERATURE = 12;
     static final double OCEAN_MODERATION = 0.2;
 
@@ -56,6 +56,8 @@ public final class ClimateModel {
     private final TerrainNoise noise;
     private final LossyCache<Wind> winds;
     private final LossyCache<Double> humidities;
+    /** The period's global offset ({@link Period#temperatureOffset}): 0 except in the Early Ediacaran. */
+    private final double temperatureOffset;
 
     public ClimateModel(TectonicTerrain terrain, int seaLevel) {
         this(terrain, seaLevel, 1 << 12, 1);
@@ -71,6 +73,7 @@ public final class ClimateModel {
         this.shape = terrain.shape();
         this.seaLevel = seaLevel;
         this.noise = new TerrainNoise(terrain.seed() ^ 0x5DEECE66DL);
+        this.temperatureOffset = terrain.period().temperatureOffset();
         winds = new LossyCache<>(cacheCells, (x, unused, z) -> computeWind(x, z), ways);
         humidities = new LossyCache<>(cacheCells, (x, unused, z) -> computeHumidity(x, z), ways);
     }
@@ -96,7 +99,9 @@ public final class ClimateModel {
         } else {
             t -= altitude * LAPSE_RATE;
         }
-        return t + 3 * noise.fbm(shape.surfacePoint(x, z), 2500, 2, SALT_TEMPERATURE);
+        t += 3 * noise.fbm(shape.surfacePoint(x, z), 2500, 2, SALT_TEMPERATURE);
+        // (only the Early Ediacaran has an offset; other worlds skip it, so their temperatures stay bit-identical)
+        return temperatureOffset == 0 ? t : t + temperatureOffset;
     }
 
     // ---------------------------------------------------------------- wind

@@ -24,6 +24,47 @@ saves are not qualified by these checks.
 | Terrain recipes | Province geology selects mixed, clastic-basin, bedded-upland and worn-shield hill wavelength/amplitude recipes, blended across provinces. Active mountain belts retain their relief. | This first pass does not supply complete cuesta, tower-karst, dune or real-place landscape systems. |
 | Rocky coasts | A bounded 32-block context lattice estimates shore distance/normal and retains actual rock/provenance. Physical-width cliff toes/benches, near-water notches and formation-grain sea caves complement existing shores. | No wave/tide/transport simulation, explicit arches, stack/stump sequence, or distant void geometry. Soft-cliff landsliding is not modeled. |
 
+## Revision 3 additions (23 November 2026)
+
+| Area | Implementation | Boundary |
+|---|---|---|
+| Structural relief | Plate-boundary profiles add a crest spine (a continuous floor under the ridged peaks along the range axis), a foreland fold-and-thrust belt and flexural basin ahead of collision ranges, a retro-arc belt behind ocean-continent ranges, and tilted fault blocks on continental rift flanks. Folds are narrow anticlines between broad synclines, each plunging out along strike independently (continuous because folds meet on syncline axes). Inside fold belts the chaotic peak relief gives way to the folds. Belts vary along strike. Kept out of the broad surface, so gullies still drain across belts. | First values; no range network, branching spines or transform relief yet. |
+| Folded strata | `TectonicTerrain.structuralHeight` (8-block lattice) lifts and folds the continental cover in `Geology`, 1.1× the relief, so ridges are anticlines carrying their strata and the highest crests are breached. | Fault blocks lift their cover rather than tilting it. |
+| Headwater streams | `LocalDrainage` routes each river-free routing cell on a 12×12 jittered sub-grid by a multi-sink priority flood: existing water (sea, lakes, ponds, tributaries) is a sink; otherwise one outlet on the border towards the routed downstream cell, at a point and level both cells derive from the same two routing points. Upstream cells' catchments enter as inflows, so stream width follows rain-weighted area (from 40,000 blocks²) up to the coarse river size; streams into river, lake or sea cells run on to them. Water only in humid cells and 2+ block channels. 1,024 tiles cached (8-way set-associative). | Base (pre-erosion) heights; no feed-through from cells that drain into their own water; omitted by distant terrain and previews; Earth-size cells need a finer level. |
+| Diagnostics | `TectonicTerrain.explain` (probe "Built by", `Scenes explain`), pinned scenes, `perfTest`, `RevisionChecksum`. | Material/cap stages not explained yet. |
+
+Revisions 3 (Terran) and 4 (deep) carry these; 0–2 are checksum-identical to before (`RevisionChecksum`, seeds 42 and
+19, including the deep basement). Measurements and images: [reference scenes](reference-scenes.md).
+
+## Revision 11 additions: Earth-sized geology (3 December 2026)
+
+User screenshots of an Earth-sized barren world (seed −2153224236331416861, terrain seed 5357740972244755353, deep
+preset revision 10) showed, at −30693, 790341, a flat orange plain with grey stone streaks all running north-west to
+south-east, and shallow seas full of small islands elongated the same way. `tools/preview/diag/EarthGeo` (`explain`,
+`line`, `stage`) traced it to three generator faults and one surface rule; revisions 11 (Terran) and 12 (deep) fix them.
+
+| Fault | Cause | Revision 11 |
+|---|---|---|
+| Parallel streaks and aligned islands | Hills were one noise sampled at the province-blended wavelength, at p / wavelength with p the point on the planet. Noise there shifts by &#124;p&#124; times the wavelength's relative change: at Earth size (&#124;p&#124; ≈ 6.4 million blocks) a 220→520 blend across a 270 km region edge squeezed it about 30-fold along the blend direction. Harmless on the reference planet (&#124;p&#124; ≈ 5,000). | Each landform recipe's hills at its own fixed wavelength, mixed by weight and normalised (`blendedHills`). |
+| No abyssal hills on spherical worlds; a plate-wide offset instead | The fabric's across/along directions were projected onto the tangent plane at the point itself, which is perpendicular to p, so both coordinates were zero: each plate got one constant of up to ±18 blocks, applied on every shelf and lowland near sea level (it decided whether a whole coastal plain was land or archipelago). | 3D noise squeezed along the plate's motion axis and domain-warped: separate hills about three times as long as wide, lying across the motion; only on the deep ocean floor (with the seamounts); widened with the mountain scale, about 7 by 20 km on Earth (real abyssal hills: 1–10 km by 10–50 km, en echelon). A first try with ridged noise (1 − &#124;n&#124;) traced unbroken lines that ringed the motion axis like fingerprints across whole oceans. |
+| Dead-flat lowlands, coastlines as smooth arcs | Province-scale features grow with the planet, local hills do not; on Earth nothing filled 1–270 km. | Regional relief: noise octaves from half a province down to 1,024 blocks, gain 0.6 per octave (amplitude ∝ wavelength^0.74, coastline dimension about 1.25 as measured for real coasts). None on the reference planet. Near sea level hills are damped by 75% (coastal plain and inner-shelf sediment), and the shoreface steepens the broad surface across sea level (± 3 units, tanh over 2: waves plane shoals to wave base, coastal plains build just above the sea), so the shore is a line rather than a land/water maze over a shallow shelf. |
+| Whole coastal lowlands of beach sand | Beaches used the routing grid's ocean weight, which falls off over a fraction of a cell: tens of kilometres on Earth. | Beach sand only within 40 blocks of the routed shoreline (fading over 24 more), from the coastal context's physical shore distance. Barren worlds get patchy sand sheets instead on low, gentle ground (an isotropic 180-block field, more sand lower down, gravel lag on slopes): before land plants, rivers spread as sheet-braided sand and gravel and wind gathered the sand. |
+
+Before/after renders (Earth size, the user's seed, 4 to 1,024 blocks per pixel) are in
+`build/reports/geo-2026-12-03/`. Revisions 0–10 checksum identically to before (`RevisionChecksum` seed 42, and
+`EarthChecksum` at Earth size for revisions 9 and 10, barren and alive). The planet's land fraction is unchanged (33%
+on the user's seed). `EarthScaleReliefTest` measures the hills' anisotropy over a 768-block patch at the reported
+place (structure-tensor eigenvalue ratio, 1 = isotropic): 3.0 in revision 10, 1.1 in revision 11.
+
+Cost (one process, revisions interleaved, a loaded machine): `sampleParts` 13.9 → 14.1–14.9 µs at Earth size and
+19.0–19.2 → 19.9–20.8 µs on the reference planet; isolated Earth-size `columnAt` 1,794 → 1,913 µs (+7%) and cold
+sparse surface profiles +10%, mostly the shore-distance lattice behind the beach rule (skipped far inland). The abyssal
+fabric is worked out only on the deep ocean floor. `EarthGeo perf` reproduces these.
+
+Not fixed: the routing grid's coastal ramp still lifts low ground on the land side of the coarse shoreline to sea level
+across half a routing cell (about 20 km on Earth), so wide flat sea-level flats remain there, and land/sea mazes where
+the broad surface sits within a few blocks of sea level; see the roadmap.
+
 ## Inspiration and attribution
 
 These are independent implementations of the proposed adaptations, not imported mod code or assets.
@@ -115,3 +156,30 @@ following complete formation/fault histories; integration of noise fissures and 
 full landform families; coastal arches, detached stacks/stumps and collapse; flint/shingle and coastal sediment
 transport; waves/tides; area-averaged distant snow and a distant representation for cliff voids. These are missing
 systems, not pending-validation labels.
+
+## Debug map
+The M key (operators, or single player with cheats) opens a map drawn from the terrain functions
+(`client/map/DebugMapScreen`). Drag, arrows or WASD pan (shift: faster); scroll or +/- zoom, keeping the block under
+the cursor in place; R comes back to you; a click teleports there (wrapped round the planet, clamped inside the map;
+the server picks the height). Zoom runs from 1 block a pixel to the whole planet across the screen.
+
+- **Maths** (`MapView`, unit-tested): doubles throughout (Earth-sized coordinates are past float precision), tile
+  positions from the tile index so neighbours meet exactly, the centre kept over the map north-south and brought back
+  by whole turns round a wrapping planet.
+- **Tiles** (`MapTileRenderer`, 64 pixels, no client classes so tests and benchmarks call it): hillshaded surface
+  materials and water by depth, as in the world preview. Zoomed out (16+ blocks a pixel) heights are the base height
+  per pixel with the sea where `Hydrology.column` would put it (low ground on the sea side of the coarse shoreline,
+  shores rising to a beach); relief is exaggerated by sqrt(blocks per pixel / 8) so far zooms aren't flat colour.
+  Surface materials come from `TerrainSections.mapSurface` on a lattice 2-8 pixels apart, blended. A draft (heights
+  every 4-8 pixels, materials every 16) shows first.
+- **Scheduling**: a bounded pool (`map.threads`, default half the processor's threads, 2-6) takes the nearest visible
+  tiles first, every draft before any full tile; the queue is replaced whenever the view moves, and a tile that left
+  the screen stops mid-render. Missing tiles show a coarser tile enlarged (up to 4 levels) or four finer ones shrunk.
+  The map has its own `TerrainSections` with a large climate cache, leaving the server's caches alone.
+- **Disk cache** (`MapTileCache`): `<game>/serilis/mapcache/<key>/z<level>/<x>_<z>.tile`, deflated, about 3-5 KiB a
+  tile. The key hashes the terrain seed, sea level, shape, vertical and erosion scales, generator revision, period and
+  `MapTileRenderer.VERSION` (bump it when the picture changes). Least recently used tiles are deleted past
+  `map.diskCacheMiB` (256); `map.diskCache = false` turns it off. Resource-pack colour changes are not in the key.
+- **Costs** (`perfTest --tests *MapTileBenchmark*`, one thread, full tiles): 25-160 ms on the default planet, 30 ms to
+  1.4 s on an Earth-sized one (far zooms cost most: humidity's upwind walk at points kilometres apart); four workers
+  give 11-100 tiles/s; a cached tile reads back in 1-3 ms.

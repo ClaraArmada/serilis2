@@ -87,6 +87,8 @@ configurations {
 dependencies {
     // unit tests for the pure-Java world generation (no game needed): ./gradlew test
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    // the heat solver's maps (fastutil ships with the game; plain unit tests need it on their own classpath)
+    testImplementation 'it.unimi.dsi:fastutil:8.5.18'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
     // compile against the JEI API but do not include it at runtime
@@ -149,6 +151,16 @@ var generateAssets = tasks.register('generateAssets', JavaExec) {
 }
 
 sourceSets.main.resources.srcDir generateAssets
+
+// The organisms' sounds, synthesised (assetgen/SoundGen) and committed under src/main/resources; run by hand after
+// changing SoundGen. Needs ffmpeg with libvorbis on the PATH (or -Pffmpeg=<path>).
+tasks.register('generateSounds', JavaExec) {
+    group = 'build'
+    description = 'Synthesises the organism and lava sounds (Ogg Vorbis) into src/main/resources/assets/serilis/sounds/organism and lava.'
+    classpath = sourceSets.assetgen.runtimeClasspath
+    mainClass = 'net.github.claraworlddom.serilis.assetgen.SoundGen'
+    args file('src/main/resources/assets/serilis/sounds/organism').absolutePath, (project.findProperty('ffmpeg') ?: 'ffmpeg')
+}
 neoForge.ideSyncTask generateAssets
 
 tasks.named('processResources', ProcessResources) {
@@ -191,11 +203,34 @@ idea {
 }
 
 tasks.named('test', Test).configure {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        excludeTags 'perf'
+    }
     // building a planet routes its rivers: give the tests room and some patience
     maxHeapSize = '1g'
     testLogging {
         events 'failed'
         exceptionFormat 'full'
+    }
+}
+
+// generation cost regression check (machine-dependent, so not part of `test`): ./gradlew perfTest
+// compares against src/test/resources/perf-baseline.properties; see TerrainPerformanceTest
+tasks.register('perfTest', Test) {
+    description = 'Measures terrain generation costs against the recorded baseline.'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'perf'
+    }
+    maxHeapSize = '1g'
+    // -Pjfr=<file>: record a Java Flight Recording of the run (for profiling)
+    if (project.hasProperty('jfr')) jvmArgs "-XX:StartFlightRecording=filename=${project.property('jfr')},settings=profile"
+    outputs.upToDateWhen { false }
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+        showStandardStreams = true
     }
 }

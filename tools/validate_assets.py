@@ -80,9 +80,11 @@ for rel in sorted(items):
 lang = load('assets/serilis/lang/en_us.json') or {}
 for rel in sorted(blockstates):
     block = rel[len('assets/serilis/blockstates/'):-5]
-    if f'assets/serilis/items/{block}.json' not in items:
+    # liquid blocks (molten rock) have neither an item (their bucket is the item) nor drops, like vanilla water/lava
+    liquid = block == 'molten_rock'
+    if not liquid and f'assets/serilis/items/{block}.json' not in items:
         problems.append(f'{block}: no item definition')
-    if not exists(f'data/serilis/loot_table/blocks/{block}.json'):
+    if not liquid and not exists(f'data/serilis/loot_table/blocks/{block}.json'):
         problems.append(f'{block}: no loot table')
     if f'block.serilis.{block.replace("/", ".")}' not in lang:
         problems.append(f'{block}: no translation')

@@ -1,0 +1,14 @@
+# Pinned reference scenes for tools/preview/diag/Scenes (tab-separated). See docs/reference-scenes.md.
+# name	seed	width	x	z	dirX	dirZ	yBottom	yTop	description
+cliff-coast	42	32768	1216	-7145	1	0	0	0	andesite cliff coast with foreshore bench and sea caves
+river-mouth	42	32768	-13446	-756	-1	0	20	140	river mouth on a soft coast; the pinned water-boundary section
+river-junction	19	32768	5150	-3724	1	0	0	0	routed river with regional tributaries
+pond	42	32768	10195	-3365	1	0	60	180	sub-grid pond and its banks
+snow-chutes	42	32768	-15502	5361	1	0	0	0	cold mountain face: gully snow and cliff-foot debris
+range-spine	42	32768	-15872	1536	1	0	0	0	collision range crest (structural spine)
+fold-belt	42	32768	-13312	2048	1	0	0	0	foreland fold-and-thrust belt in front of a collision range
+fold-belt-2	19	32768	14336	5120	1	0	0	0	second fold belt, different seed
+fault-blocks	6349830439679693665	32768	7168	-1024	1	0	0	0	continental rift flank: tilted fault-block ranges and basins
+seam	42	32768	16384	2000	1	0	0	0	mountains astride the east-west seam
+small-world	42	16384	-4000	1000	1	0	0	0	small planet (16384 circumference)
+large-world	42	131072	-50000	-15000	1	0	0	0	experimental large planet (131072 circumference)

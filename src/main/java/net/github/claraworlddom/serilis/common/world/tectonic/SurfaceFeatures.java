@@ -271,6 +271,16 @@ public final class SurfaceFeatures {
             } else if (h < 0.16 && t > 10) {
                 p.cap(height, sand, sand, sand, sand); // desert
                 looseChance = 0.01;
+            } else if (p.barren()) {
+                // no soil without plants: a thin regolith of the rock's own grit and fragments
+                int regolith = rock.soil() == RockType.SoilParent.SANDY || h < 0.25 ? sand : gravel;
+                // revision 11+: patchy sand sheets on low, gentle ground; gravel lag on slopes and between them
+                if (regolith == gravel && !Double.isNaN(p.sandSheet())
+                        && p.sandSheet() + 0.15 * smooth((column.seaLevel() + 24 - height) / 24.0) - 1.2 * slope > 0) regolith = sand;
+                if (h > 0.5 && slope < 0.25) p.cap(height, regolith, gravel);
+                else p.cap(height, regolith);
+                looseChance = 0.03 * (1 + slope);
+                boulderChance = slope > 0.5 ? 0.003 * slope : 0.0005;
             } else {
                 int depth = (int) Math.clamp(1 + Math.round(3.2 * h * (1 - slope / SCREE_SLOPE)), 1, 4);
                 // A narrow seeded ecotone between climate-selected soil types, retaining the original climate

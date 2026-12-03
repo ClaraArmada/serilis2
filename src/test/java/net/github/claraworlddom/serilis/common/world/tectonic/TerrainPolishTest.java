@@ -164,7 +164,7 @@ class TerrainPolishTest {
                     Strata.of(RockType.LIMESTONE), caves, x, z);
         }
         TerrainSections.Footprint footprint = new TerrainSections.Footprint(0, 0, columns, true, true,
-                100, 100, 100, TectonicTerrain.NO_WATER, Integer.MAX_VALUE, Integer.MIN_VALUE);
+                100, 100, 100, TectonicTerrain.NO_WATER, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE);
         assertEquals(TerrainSections.MIXED, sections.uniformMaterial(footprint, 2));
         assertEquals(Material.ROCK.with(RockType.LIMESTONE.ordinal()), sections.uniformMaterial(footprint, -50));
     }

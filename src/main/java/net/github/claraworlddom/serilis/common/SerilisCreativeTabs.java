@@ -49,6 +49,20 @@ public final class SerilisCreativeTabs {
             SerilisItems.ROCKS.get(rock).forEach(out::accept);
             if (rock == RockType.LIMESTONE) out.accept(SerilisItems.LIMESTONE_FLINT_ROCK);
         }
+        SerilisItems.VOLCANIC.forEach(out::accept);
+        SerilisItems.LIFE.forEach(out::accept);
+        out.accept(SerilisItems.DETRITUS);
+        // mouldy detritus: starts mould (simple fungi) on a pile
+        net.minecraft.world.item.ItemStack mouldy = new net.minecraft.world.item.ItemStack(SerilisItems.DETRITUS.get());
+        mouldy.set(net.minecraft.core.component.DataComponents.BLOCK_STATE,
+                net.minecraft.world.item.component.BlockItemStateProperties.EMPTY.with(net.github.claraworlddom.serilis.common.blocks.DetritusBlock.MOULDY, true));
+        mouldy.set(net.minecraft.core.component.DataComponents.ITEM_NAME, net.minecraft.network.chat.Component.translatable("block.serilis.life.detritus_mouldy"));
+        out.accept(mouldy);
+        // one bucket per composition, at full heat
+        for (var c : net.github.claraworlddom.serilis.common.fluids.MoltenComposition.values()) {
+            out.accept(net.github.claraworlddom.serilis.common.fluids.MoltenRockBucketItem.of(SerilisItems.MOLTEN_ROCK_BUCKET.get(),
+                    new net.github.claraworlddom.serilis.common.fluids.MoltenContents(c, net.github.claraworlddom.serilis.common.world.geology.MagmaComposition.HEAT_STEPS - 1)));
+        }
     }
     private static void fillWoodTab(CreativeModeTab.ItemDisplayParameters params, CreativeModeTab.Output out) {
         out.accept(SerilisItems.TWIG);
@@ -76,6 +90,7 @@ public final class SerilisCreativeTabs {
     }
     private static void fillDebugTab(CreativeModeTab.ItemDisplayParameters params, CreativeModeTab.Output out) {
         out.accept(SerilisItems.GEOLOGY_PROBE);
+        out.accept(SerilisItems.HEAT_PROBE);
         SerilisItems.DEBUG_BLOCKS.forEach(out::accept);
     }
 

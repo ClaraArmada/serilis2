@@ -12,7 +12,7 @@
         "min_y": -1024,
         "height": 3056,
         "vertical_scale": 4.0,
-        "generator_revision": 1,
+        "generator_revision": 11,
         "world": {
           "projection": "equirectangular",
           "width": 32768,

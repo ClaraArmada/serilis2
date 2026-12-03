@@ -1,6 +1,12 @@
 package net.github.claraworlddom.serilis.common.blocks;
 
 import net.github.claraworlddom.serilis.Serilis;
+import net.github.claraworlddom.serilis.common.fluids.MoltenRockBlock;
+import net.github.claraworlddom.serilis.common.fluids.MoltenRockFluid;
+import net.github.claraworlddom.serilis.common.fluids.SerilisFluids;
+import net.github.claraworlddom.serilis.common.world.geology.Deposit;
+import net.github.claraworlddom.serilis.common.world.geology.Organism;
+import net.github.claraworlddom.serilis.common.world.geology.MagmaComposition;
 import net.github.claraworlddom.serilis.common.world.geology.RockType;
 import net.github.claraworlddom.serilis.common.world.geology.SandType;
 import net.github.claraworlddom.serilis.common.world.geology.SoilType;
@@ -205,6 +211,109 @@ public class SerilisBlocks {
         ROCKS = Collections.unmodifiableMap(rocks);
     }
 
+    // volcanic //
+
+    /** Molten rock ({@code molten_rock}, composition and heat in its state); see {@link MoltenRockFluid}. */
+    public static final DeferredBlock<MoltenRockBlock> MOLTEN_ROCK = BLOCKS.registerBlock("molten_rock",
+            p -> new MoltenRockBlock(SerilisFluids.MOLTEN_ROCK.get(), p),
+            p -> p.mapColor(MapColor.FIRE).replaceable().noCollision().randomTicks().strength(100.0F)
+                    .lightLevel(MoltenRockBlock::light).pushReaction(PushReaction.POPPED).noLootTable().liquid()
+                    .sound(SoundType.EMPTY));
+    /** Glassy basalt (tachylite): mafic or intermediate melt quenched in air. */
+    public static final DeferredBlock<Block> GLASSY_BASALT = BLOCKS.registerSimpleBlock("volcanic/glassy_basalt",
+            p -> p.mapColor(MapColor.COLOR_BLACK).requiresCorrectToolForDrops().strength(2.0F, 6.0F).sound(SoundType.GLASS));
+    /** Pillow basalt: mafic or intermediate melt quenched under water. */
+    public static final DeferredBlock<Block> PILLOW_BASALT = BLOCKS.registerSimpleBlock("volcanic/pillow_basalt",
+            p -> p.mapColor(MapColor.COLOR_BLACK).requiresCorrectToolForDrops().strength(1.5F, 6.0F).sound(SoundType.BASALT));
+    /**
+     * Hyaloclastite: melt shattered into glass shards and granules as it advanced into water (see {@code MeltWater}).
+     * Fresh, it is loose, black and gritty, and slides like gravel.
+     */
+    public static final DeferredBlock<Block> HYALOCLASTITE = BLOCKS.registerBlock("volcanic/hyaloclastite",
+            p -> new LooseBlock(new ColorRGBA(0xFF2A2824), SoilType.GRAVEL_COHESION, p),
+            p -> p.mapColor(MapColor.COLOR_BLACK).strength(0.7F).sound(SoundType.GRAVEL));
+    /** Crystal mush: hot, mostly crystallised magma, per composition ({@code crystal_mush/<composition>}). */
+    public static final Map<MagmaComposition, DeferredBlock<HotBlock>> CRYSTAL_MUSH;
+    /** Hydrothermal deposits and vents ({@code hydrothermal/<deposit>}). */
+    public static final Map<Deposit, DeferredBlock<Block>> DEPOSITS;
+
+    static {
+        Map<MagmaComposition, DeferredBlock<HotBlock>> mush = new EnumMap<>(MagmaComposition.class);
+        for (MagmaComposition c : MagmaComposition.values()) {
+            mush.put(c, BLOCKS.registerBlock("crystal_mush/" + c.id(),
+                    p -> new HotBlock(2.0F, c.solidus, p),
+                    // drawn glowing, but emitting no block light: reservoirs hold millions of these, and lighting
+                    // each one would flood the light engine for nothing (they are sealed in rock)
+                    p -> p.mapColor(MapColor.TERRACOTTA_ORANGE).requiresCorrectToolForDrops().strength(2.5F, 8.0F)
+                            .emissiveRendering(state -> true).sound(SoundType.BASALT)));
+        }
+        Map<Deposit, DeferredBlock<Block>> deposits = new EnumMap<>(Deposit.class);
+        for (Deposit d : Deposit.values()) {
+            String id = d.path();
+            deposits.put(d, switch (d) {
+                case OCHRE_MAT, ALGAL_MAT -> BLOCKS.registerBlock(id, Block::new,
+                        p -> p.mapColor(d == Deposit.OCHRE_MAT ? MapColor.COLOR_ORANGE : MapColor.COLOR_GREEN).strength(0.6F).sound(SoundType.MUD));
+                case ALTERED_CLAY -> BLOCKS.registerBlock(id, Block::new,
+                        p -> p.mapColor(MapColor.TERRACOTTA_WHITE).strength(0.7F).sound(SoundType.MUD));
+                case SULFUR -> BLOCKS.registerBlock(id, Block::new,
+                        p -> p.mapColor(MapColor.COLOR_YELLOW).requiresCorrectToolForDrops().strength(0.9F, 2.0F).sound(SoundType.CALCITE));
+                case GOSSAN -> BLOCKS.registerBlock(id, Block::new,
+                        p -> p.mapColor(MapColor.TERRACOTTA_ORANGE).requiresCorrectToolForDrops().strength(1.2F, 4.0F).sound(SoundType.TUFF));
+                // living stromatolites take shapes from their growth form and neighbours (StromatoliteBlock)
+                case STROMATOLITE -> BLOCKS.registerBlock(id, StromatoliteBlock::new,
+                        p -> p.mapColor(MapColor.TERRACOTTA_GREEN).requiresCorrectToolForDrops().strength(1.4F, 6.0F).sound(SoundType.CALCITE));
+                case FOSSIL_STROMATOLITE -> BLOCKS.registerBlock(id, Block::new,
+                        p -> p.mapColor(d == Deposit.STROMATOLITE ? MapColor.TERRACOTTA_GREEN : MapColor.SAND).requiresCorrectToolForDrops()
+                                .strength(1.4F, 6.0F).sound(SoundType.CALCITE));
+                case POLYMETALLIC_NODULE -> BLOCKS.registerBlock(id, p -> new FallingShapeBlock(HorizontalShapeBlock.ROCK, p),
+                        p -> p.mapColor(MapColor.COLOR_BLACK).sound(SoundType.STONE).noOcclusion().forceSolidOn().strength(0.8F));
+                case SULFIDE -> BLOCKS.registerBlock(id, Block::new,
+                        p -> p.mapColor(MapColor.COLOR_BLACK).requiresCorrectToolForDrops().strength(2.2F, 6.0F).sound(SoundType.NETHER_ORE));
+                default -> BLOCKS.registerBlock(id, Block::new,
+                        p -> p.mapColor(d == Deposit.TRAVERTINE ? MapColor.SAND : MapColor.QUARTZ).requiresCorrectToolForDrops()
+                                .strength(1.2F, 5.0F).sound(SoundType.CALCITE));
+            });
+        }
+        CRYSTAL_MUSH = Collections.unmodifiableMap(mush);
+        DEPOSITS = Collections.unmodifiableMap(deposits);
+    }
+
+    // life //
+
+    /** Algae, seagrass, sponges, moss, floating mats and microbial crusts ({@code life/<organism>}); see {@link Organism}. */
+    public static final Map<Organism, DeferredBlock<Block>> ORGANISMS;
+
+    static {
+        Map<Organism, DeferredBlock<Block>> organisms = new EnumMap<>(Organism.class);
+        for (Organism o : Organism.values()) {
+            String id = "life/" + o.id();
+            organisms.put(o, switch (o.form) {
+                case FLOATING -> BLOCKS.registerBlock(id, p -> new FloatingOrganismBlock(o, p),
+                        p -> p.mapColor(MapColor.PLANT).instabreak().sound(SoundType.LILY_PAD).noOcclusion().randomTicks()
+                                .pushReaction(PushReaction.POPPED));
+                case SPONGE -> BLOCKS.registerBlock(id, p -> new OrganismBlock(o, p),
+                        p -> p.mapColor(MapColor.COLOR_YELLOW).strength(0.4F).sound(SoundType.WET_SPONGE).noOcclusion().randomTicks()
+                                .pushReaction(PushReaction.POPPED));
+                // on floors and walls (MatBlock)
+                case CARPET -> BLOCKS.registerBlock(id, p -> new MatBlock(o, p),
+                        p -> p.mapColor(o == Organism.MOSS ? MapColor.COLOR_GREEN : MapColor.COLOR_BROWN).strength(0.1F)
+                                .sound(o == Organism.MOSS ? SoundType.MOSS_CARPET : SoundType.SAND).noOcclusion().randomTicks()
+                                .pushReaction(PushReaction.POPPED));
+                default -> BLOCKS.registerBlock(id, p -> new OrganismBlock(o, p),
+                        p -> p.mapColor(MapColor.WATER).instabreak().noCollision().sound(SoundType.WET_GRASS).noOcclusion().randomTicks()
+                                .replaceable().pushReaction(PushReaction.POPPED));
+            });
+        }
+        ORGANISMS = Collections.unmodifiableMap(organisms);
+    }
+
+    /** Organic detritus: dead organisms settled into layers that pile up (see {@link DetritusBlock}). */
+    public static final DeferredBlock<DetritusBlock> DETRITUS = BLOCKS.registerBlock("life/detritus", DetritusBlock::new,
+            // like snow layers: only a full pile blocks the view (partial ones would hide their neighbours' faces and
+            // leave see-through holes)
+            p -> p.mapColor(MapColor.COLOR_BROWN).strength(0.2F).sound(SoundType.MUD).pushReaction(PushReaction.POPPED).forceSolidOff()
+                    .isViewBlocking((state, level, pos, aabb) -> state.getValue(DetritusBlock.LAYERS) >= 8));
+
     // plants //
 
     public static final DeferredBlock<Block> SWITCHGRASS = tallGrass("switchgrass");
@@ -232,7 +341,21 @@ public class SerilisBlocks {
     public static final DeferredBlock<Block> WIND_DEBUG = debug("wind_debug", DebugBlock.Reading.WIND);
 
     /** Every debug block, for the debug tab. */
-    public static final List<DeferredBlock<Block>> DEBUG_BLOCKS = List.of(ATMOSPHERE_PROBE, TEMPERATURE_DEBUG, WIND_DEBUG, GRAVITY_DEBUG, CHEMICAL_DEBUG);
+    /** The temperature test (see {@link net.github.claraworlddom.serilis.common.world.HeatField}). */
+    public static final DeferredBlock<HeatBlock> HEATER_DEBUG = heat("heater_debug", HeatBlock.Role.HEATER),
+            COOLER_DEBUG = heat("cooler_debug", HeatBlock.Role.COOLER), CONDUCTOR_DEBUG = heat("heat_conductor_debug", HeatBlock.Role.CONDUCTOR),
+            INSULATOR_DEBUG = heat("heat_insulator_debug", HeatBlock.Role.INSULATOR);
+
+    /** Keeps the detailed organism simulation running around it (see {@code ObservationStations}). */
+    public static final DeferredBlock<ObservationStationBlock> OBSERVATION_STATION = BLOCKS.registerBlock("observation_station",
+            ObservationStationBlock::new, p -> p.mapColor(MapColor.COLOR_CYAN).strength(1F, 6.0F));
+
+    public static final List<DeferredBlock<? extends Block>> DEBUG_BLOCKS = List.of(ATMOSPHERE_PROBE, TEMPERATURE_DEBUG, WIND_DEBUG, GRAVITY_DEBUG,
+            CHEMICAL_DEBUG, HEATER_DEBUG, COOLER_DEBUG, CONDUCTOR_DEBUG, INSULATOR_DEBUG, OBSERVATION_STATION);
+
+    private static DeferredBlock<HeatBlock> heat(String name, HeatBlock.Role role) {
+        return BLOCKS.registerBlock(name, p -> new HeatBlock(role, p), p -> p.mapColor(MapColor.STONE).strength(1F, 6.0F));
+    }
 
     /** The block of a soil type. */
     public static DeferredBlock<Block> soil(SoilType soil) {

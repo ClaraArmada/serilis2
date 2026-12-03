@@ -94,7 +94,15 @@ public final class TectonicTerrain {
     private static final int SALT_MICROPLATE = 12, SALT_PLATE = 1, SALT_PLATE_WARP = 2, SALT_REGION = 4, SALT_REGION_WARP = 5,
             SALT_LANDINESS = 7, SALT_HILLS = 8, SALT_MOUNTAINS = 9, SALT_SEABED = 10, SALT_ISLANDS = 11,
             SALT_STRIKE = 13, SALT_FABRIC = 14, SALT_SEAMOUNT = 15, SALT_CHARACTER = 16, SALT_DETAIL = 17,
-            SALT_CRUST = 18, SALT_CONTACT = 19;
+            SALT_CRUST = 18, SALT_CONTACT = 19, SALT_STRUCTURE = 20, SALT_REGIONAL = 21;
+
+    // structural relief (revision 3+), in reference-world blocks and elevation units
+    /** Spacing of fold-belt anticlines, and of basin-and-range fault blocks. */
+    static final double FOLD_WAVELENGTH = 120, RANGE_WAVELENGTH = 300;
+    /** Anticline crest height, tilted fault-block crest height, and the depth of the flexural foreland basin. */
+    static final double FOLD_HEIGHT = 32, RANGE_HEIGHT = 26, FORELAND_DEPTH = 6;
+    /** The crest spine keeps this much mountain relief (0..1) continuous along the main divide of a range. */
+    static final double SPINE_FLOOR = 0.5;
 
 
     private final long seed;
@@ -108,6 +116,7 @@ public final class TectonicTerrain {
     private final double glaciationStrength;
     private final Geology erosionGeology;
     private final CoastalLandforms coasts;
+    private final @org.jspecify.annotations.Nullable Volcanism volcanoes;
     private final LossyCache<Double> resistance = new LossyCache<>(1 << 12, this::computeResistance);
     private final TerrainNoise noise;
     private final ErosionFilter erosion;
@@ -130,6 +139,9 @@ public final class TectonicTerrain {
     private final LossyCache<Plate> microplateCache = new LossyCache<>(1 << 10, this::computeMicroplate);
     private final LossyCache<Region> regionCache = new LossyCache<>(1 << 13, this::computeRegion);
     private final LossyCache<double[]> flowCache = new LossyCache<>(1 << 12, (i, unused, j) -> computeFlow(i, j));
+    /** Structural elevation in blocks on an 8-block lattice, for the rock layers that fold with it (revision 3+). */
+    private final LossyCache<Double> structureGrid = new LossyCache<>(1 << 12, (i, unused, j) -> computeStructure(i, j));
+    static final int STRUCTURE_STEP = 8;
 
     /**
      * @param verticalScale multiplies large-scale relief (ocean depth, continents, mountains); local roughness grows
@@ -152,7 +164,25 @@ public final class TectonicTerrain {
 
     public TectonicTerrain(long seed, int seaLevel, WorldShape shape, double verticalScale, double erosionStrength,
                            double glaciationStrength, int generationRevision) {
-        if (generationRevision < 0 || generationRevision > 2) throw new IllegalArgumentException("unsupported generator revision");
+        this(seed, seaLevel, shape, verticalScale, erosionStrength, glaciationStrength, generationRevision, false);
+    }
+
+    /**
+     * @param barren a barren world: Earth before the first animals. No plants, animals or fungi have ever lived, so
+     *               nothing they make forms (soil, coal, shell and reef limestone, chalk, siliceous ooze); life is
+     *               microbes and simple marine algae. See {@link #barren()}.
+     */
+    public TectonicTerrain(long seed, int seaLevel, WorldShape shape, double verticalScale, double erosionStrength,
+                           double glaciationStrength, int generationRevision, boolean barren) {
+        this(seed, seaLevel, shape, verticalScale, erosionStrength, glaciationStrength, generationRevision, Period.fromBiosphere(barren));
+    }
+
+    /** @param period the world's geological period (see {@link Period}); the Cenozoic is the modern world */
+    public TectonicTerrain(long seed, int seaLevel, WorldShape shape, double verticalScale, double erosionStrength,
+                           double glaciationStrength, int generationRevision, Period period) {
+        this.period = period;
+        this.barren = period.barren();
+        if (generationRevision < 0 || generationRevision > LATEST_REVISION) throw new IllegalArgumentException("unsupported generator revision");
         this.generationRevision = generationRevision;
         this.erosionStrength = erosionStrength;
         this.seed = seed;
@@ -185,6 +215,7 @@ public final class TectonicTerrain {
         this.glaciers = new GlacialLandforms(this, seaLevel, (x, z) -> sampleParts(x, z).height());
         this.erosionGeology = new Geology(this, seaLevel);
         this.coasts = new CoastalLandforms(this, erosionGeology, seaLevel);
+        this.volcanoes = hasVolcanism() ? new Volcanism(this, seaLevel) : null;
     }
 
     public long seed() {
@@ -201,6 +232,75 @@ public final class TectonicTerrain {
 
     public WorldScales scales() { return scales; }
     public int generationRevision() { return generationRevision; }
+
+    /** Newest generator revision: 11 is the normal Terran world, 12 the deeper preset (see {@link #deepBasement}). */
+    public static final int LATEST_REVISION = 12;
+    private final boolean barren;
+    private final Period period;
+
+    /**
+     * Revisions 3 and 4 shape mountain belts by their structure: a continuous crest spine, foreland fold-and-thrust
+     * belts with plunging anticlines, flexural foreland basins and fault-block ranges in continental rifts.
+     */
+    public boolean structuralRelief() { return generationRevision >= 3; }
+
+    /** Even revisions from 2 (the deeper preset) add folded lower-basement domains below the normal Terran floor. */
+    public boolean deepBasement() {
+        return generationRevision == 2 || generationRevision == 4 || generationRevision == 6 || generationRevision == 8 || generationRevision == 10
+                || generationRevision == 12;
+    }
+
+    /**
+     * Revisions 11 and 12 fix relief that broke on large (Earth-sized) planets: hills are mixed from fixed-wavelength
+     * noises ({@link #blendedHills}) instead of one noise at a blended wavelength, which stretched them into parallel
+     * streaks; regional relief fills the scales between local hills and provinces ({@link #regionalRelief}); hills
+     * flatten near sea level; the abyssal-hill fabric works on spheres, stays on the deep ocean floor and widens with
+     * the mountain scale; and beaches are limited to a physical width (see {@code CoastalLandforms.beachOcean}).
+     */
+    public boolean planetScaleRelief() { return generationRevision >= 11; }
+
+    /**
+     * Revisions 9 and 10 add life to the shores, seas and wet ground: sea lettuce, kelp, red seaweed, seagrass, sea
+     * sponges, moss (on damp ground and in cold fresh water), floating sargassum, blooms and red tides, and microbial
+     * crusts (see {@code Biota}).
+     */
+    public boolean hasLife() { return generationRevision >= 9; }
+
+    /**
+     * Whether generation places the static macroalgae, seagrass and sponge blocks (sea lettuce, kelp, red seaweed,
+     * seagrass, sargassum, sea sponges): revisions 9 and 10 only. From revision 11 (3 December 2026, before it shipped)
+     * these are evolving organisms that arise in the world instead (see {@code Lineage}); the mats (crusts, moss) and
+     * the blooms stay. Older revisions generate exactly as before.
+     */
+    public boolean staticMacroLife() { return generationRevision >= 9 && generationRevision <= 10; }
+
+    /** The world's sea level (the sea's water surface is a block below it). */
+    public int seaLevel() { return seaLevel; }
+
+    /** A barren world (the generator's {@code biosphere} setting): only microbes and simple marine algae. */
+    public boolean barren() { return barren; }
+
+    /** The world's geological period (the generator's {@code period} setting). */
+    public Period period() { return period; }
+
+    public double erosionStrength() { return erosionStrength; }
+
+    /**
+     * Revisions 7 and 8 add surface and mineral geology: large boulders (glacial erratics, granite tors with stacked
+     * and balancing boulders), ore-bearing rocks (kimberlite pipes, pegmatite dikes, skarn, massive sulfide lenses)
+     * with gossans and float rocks over them, polymetallic nodule fields, and stromatolites (living ones in hypersaline
+     * lagoons and saline crater lakes, ancient ones inside old carbonate platforms).
+     */
+    public boolean hasSurfaceGeology() { return generationRevision >= 7; }
+
+    /**
+     * Revisions 5 and 6 add volcanoes, the magma beneath them, aquifers and hydrothermal features
+     * ({@link Volcanism}, {@link Underground}).
+     */
+    public boolean hasVolcanism() { return generationRevision >= 5; }
+
+    /** Volcanoes and their plumbing, or null before revision 5. */
+    Volcanism volcanism() { return volcanoes; }
 
     CoastalLandforms coasts() { return coasts; }
 
@@ -645,17 +745,33 @@ public final class TectonicTerrain {
      * What plate boundaries do to the terrain at one point: an elevation change, a mountain-relief strength, and the
      * abyssal-hill fabric of the sea floor (which is aligned with each plate's spreading direction).
      */
-    private record BoundaryEffect(double elevation, double mountain, String kind, double fabric, Geo geo) {
+    private record BoundaryEffect(double elevation, double mountain, String kind, double fabric, Geo geo,
+                                  double spine, double structure, double folds) {
         static final BoundaryEffect NONE = new BoundaryEffect(0, 0, "interior", 0, Geo.NONE);
 
         BoundaryEffect(double elevation, double mountain, String kind, Geo geo) {
             this(elevation, mountain, kind, 0, geo);
         }
 
+        BoundaryEffect(double elevation, double mountain, String kind, double fabric, Geo geo) {
+            this(elevation, mountain, kind, fabric, geo, 0, 0, 0);
+        }
+
         /** Weighted sum of profiles (weights summing to 1); the kind is the heaviest one's. */
         static final class Mix {
             private double elevation, mountain, collision, arc, rift, ridge, transform, wedge, heaviest = -1;
+            private double spine, structure, folds;
             private String kind = "";
+
+            /**
+             * Structural relief of one profile (revision 3+), with the same weight as its {@link #add}: the crest
+             * spine (0..1), structural elevation (fold ridges, fault blocks, foreland basins) and the fold-belt weight.
+             */
+            void structure(double weight, double spine, double structure, double folds) {
+                this.spine += weight * spine;
+                this.structure += weight * structure;
+                this.folds += weight * folds;
+            }
 
             void add(double weight, double elevation, double mountain, String kind, Geo geo) {
                 this.elevation += weight * elevation;
@@ -673,7 +789,8 @@ public final class TectonicTerrain {
             }
 
             BoundaryEffect result() {
-                return new BoundaryEffect(elevation, mountain, kind, new Geo(collision, arc, rift, ridge, transform, wedge));
+                return new BoundaryEffect(elevation, mountain, kind, 0, new Geo(collision, arc, rift, ridge, transform, wedge),
+                        spine, structure, folds);
             }
         }
     }
@@ -705,6 +822,19 @@ public final class TectonicTerrain {
 
     /** The geological setting at a column (expensive: meant for a coarse lattice). */
     public GeoSetting geoSetting(double x, double z) {
+        double[] t = tectonicSetting(x, z);
+        Region region = provinceRegionAt(x, z);
+        Sample sample = sampleParts(x, z);
+        // the strata's datum is the ground before any volcano was built on it
+        return new GeoSetting(region.type(), t[5] > 0.5, provinceKey(region), region.hotspot(), sample.broad() - sample.edifice(),
+                t[0], t[1], t[2], t[3], t[6], t[7]);
+    }
+
+    /**
+     * How strongly each kind of plate boundary acts at a column, without sampling the terrain (so volcano placement
+     * can use it): {collision, arc, rift, ridge, hotspot, oceanic (1/0), transform, wedge}.
+     */
+    double[] tectonicSetting(double x, double z) {
         Vec p = shape.surfacePoint(x, z);
         PlateNeighbourhood hood = plates(p);
         Plate[] plates = hood.plates();
@@ -724,8 +854,52 @@ public final class TectonicTerrain {
             wedge += g.wedge() * taper;
         }
         Region region = provinceRegionAt(x, z);
-        return new GeoSetting(region.type(), hood.crust(h, p) < 0, provinceKey(region), region.hotspot(), sampleParts(x, z).broad(),
-                Math.min(collision, 1.5), Math.min(arc, 1.5), Math.min(rift, 1.5), Math.min(ridge, 1.5), Math.min(transform, 1), Math.min(wedge, 1.5));
+        return new double[]{Math.min(collision, 1.5), Math.min(arc, 1.5), Math.min(rift, 1.5), Math.min(ridge, 1.5), region.hotspot(),
+                hood.crust(h, p) < 0 ? 1 : 0, Math.min(transform, 1), Math.min(wedge, 1.5)};
+    }
+
+    /** Height of a column before any volcano (for placing volcanoes on the ground they rise from). */
+    double preVolcanicHeight(double x, double z) {
+        return sampleParts(x, z, null, false).height();
+    }
+
+    /** The volcanic pile at a column: {thickness in blocks, magma composition ordinal (-1 if none)}. */
+    double[] volcanicPile(double x, double z, int height) {
+        return volcanoes == null ? new double[]{0, -1} : volcanoes.pile(x, z, height);
+    }
+
+    /**
+     * Diagnostics: every volcano on a bounded planet, one line each:
+     * {@code kind composition active|dormant x z base radius height lavaLake}.
+     */
+    public java.util.List<String> listVolcanoes() {
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        if (volcanoes == null || !shape.bounded()) return lines;
+        double cell = volcanoes.cellSize(), cellX = shape.periodicCell(cell);
+        int nx = (int) Math.ceil(shape.width() / cellX) + 1, nz = (int) Math.ceil(shape.height() / cell) + 1;
+        for (int cz = -nz / 2 - 1; cz <= nz / 2 + 1; cz++) {
+            for (int cx = -nx / 2 - 1; cx <= nx / 2 + 1; cx++) {
+                Volcanism.Volcano v = volcanoes.volcano(cx, cz);
+                if (v == null || (shape.wrapsX() && (cx < -nx / 2 || cx >= nx - nx / 2 - 1))) continue;
+                lines.add(String.format(java.util.Locale.ROOT, "%s %s %s %d %d base %.0f radius %.0f height %.0f lake %s%s",
+                        v.kind.name().toLowerCase(java.util.Locale.ROOT), v.composition.id(), v.active ? "active" : "dormant",
+                        Math.round(v.x), Math.round(v.z), v.base, v.radius, v.height,
+                        Double.isNaN(v.lavaLake) ? "-" : String.valueOf(Math.round(v.lavaLake)), v.plume ? " plume" : ""));
+            }
+        }
+        return lines.stream().distinct().toList();
+    }
+
+    /** One line about the nearest volcano for the probe, or null when there is none nearby. */
+    public @org.jspecify.annotations.Nullable String describeVolcano(int x, int z) {
+        if (volcanoes == null) return null;
+        Volcanism.Volcano v = volcanoes.nearest(x, z);
+        if (v == null) return null;
+        double d = Math.hypot(volcanoes.dx(x, v.x), z - v.z);
+        if (d > v.reach) return null;
+        return String.format(java.util.Locale.ROOT, "%s %s %s, %.0f blocks to its axis (%d, %d); chamber at y %.0f%s",
+                v.active ? "active" : "dormant", v.composition.id(), v.kind.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' '),
+                d, Math.round(v.x), Math.round(v.z), v.chamberY, Double.isNaN(v.lavaLake) ? "" : String.format(java.util.Locale.ROOT, ", lava lake at y %.0f", v.lavaLake));
     }
 
     /**
@@ -733,15 +907,55 @@ public final class TectonicTerrain {
      * plate's motion. In -1..1.
      */
     private double abyssalFabric(Plate plate, Vec p) {
+        double offset = (plate.id() & 0xFFFF) * 0.37; // different plates get different hills
+        if (planetScaleRelief()) return abyssalFabric3d(plate, p, offset);
         Vec up = shape.up(p);
         Vec motion = plate.motion();
         Vec dir = motion.sub(up.scale(motion.dot(up))).normalize();
         Vec along = new Vec(up.y() * dir.z() - up.z() * dir.y(), up.z() * dir.x() - up.x() * dir.z(), up.x() * dir.y() - up.y() * dir.x());
-        double offset = (plate.id() & 0xFFFF) * 0.37; // different plates get different hills
         double a = p.dot(dir), b = p.dot(along);
         double hills = 1 - Math.abs(noise.noise(a / 150 + offset, b / 1100, offset, SALT_FABRIC));
         double second = noise.noise(a / 60, b / 400 + offset, offset, SALT_FABRIC + 1);
         return (hills * hills * 2 - 1) * 0.8 + 0.2 * second;
+    }
+
+    /** The abyssal-hill fabric of the plates near a point, blended as {@link #boundaries} blends their views. */
+    private double blendedFabric(PlateNeighbourhood hood, Vec p) {
+        Plate[] plates = hood.plates();
+        double[] dist = hood.siteDistance();
+        double nearestDist = dist[hood.nearest()], sum = 0, weightSum = 0;
+        for (int h = 0; h < plates.length; h++) {
+            double e = (dist[h] - nearestDist) / PLATE_VIEW_BLEND;
+            if (e >= 1) continue;
+            double weight = 1 - smoothstep(e);
+            sum += weight * abyssalFabric(plates[h], p);
+            weightSum += weight;
+        }
+        return sum / weightSum;
+    }
+
+    /**
+     * The abyssal-hill fabric from revision 11. Before, the across/along directions were projected onto the tangent
+     * plane at the point itself, which on a sphere is perpendicular to p, so both coordinates were zero and the "hills"
+     * were one constant offset per plate. Here the noise is 3D (no projected coordinate), squeezed along the plate's
+     * motion axis (tangent at its centre) and domain-warped: separate hills about three times as long as wide, lying
+     * across the motion and wandering in direction. Ridged noise (1 - |n|) here traced unbroken lines thousands of
+     * blocks long that ringed the axis like fingerprints. Real abyssal hills are 1-10 km wide and 10-50 km long, en
+     * echelon (Goff, 2020): sizes grow with the mountain scale, so an Earth-sized planet gets hills about 7 km by 20 km.
+     */
+    private double abyssalFabric3d(Plate plate, Vec p, double offset) {
+        Vec up = shape.up(plate.pos());
+        Vec motion = plate.motion();
+        Vec axis = motion.sub(up.scale(motion.dot(up))).normalize();
+        double size = scales.mountain(1);
+        Vec w = noise.warp(p, 900 * size, 260 * size, 2, SALT_FABRIC + 2);
+        double a = w.dot(axis);
+        Vec rest = w.sub(axis.scale(a));
+        Vec q = rest.scale(1 / (600 * size)).add(axis.scale(a / (200 * size)));
+        Vec r = rest.scale(1 / (240 * size)).add(axis.scale(a / (80 * size)));
+        double hills = noise.noise(q.x() + offset, q.y(), q.z() + offset, SALT_FABRIC);
+        double second = noise.noise(r.x(), r.y() + offset, r.z(), SALT_FABRIC + 1);
+        return Math.clamp(1.6 * hills + 0.35 * second, -1, 1);
     }
 
     /**
@@ -780,6 +994,14 @@ public final class TectonicTerrain {
                 double range = asymGauss(u - 60, 300, 480);
                 double plateau = asymGauss(u - 450, 280, 700);
                 mix.add(cc, s * (40 * range + 20 * plateau), s * range, "collision", new Geo(s * (range + 0.4 * plateau), 0, 0, 0, 0, 0));
+                if (structuralRelief()) {
+                    // across the range from its crest: negative towards the foreland on the lower plate, where the
+                    // thrust front folds the cover into parallel anticlines and loads a flexural basin beyond them
+                    double front = u - 60;
+                    double belt = beltStrength(p, 0) * asymGauss(front + 430, 210, 230);
+                    double folds = belt > 0.01 ? belt * foldRidges(p, u, SALT_STRUCTURE) : 0;
+                    mix.structure(cc, s * gauss(front, 85), s * (FOLD_HEIGHT * folds - FORELAND_DEPTH * gauss(front + 820, 230)), s * belt);
+                }
             }
             if (oo > 0) {
                 // ocean-ocean: volcanic island arc behind the trench. Each boundary has its own continuity, from a
@@ -796,6 +1018,11 @@ public final class TectonicTerrain {
             double terrane = smoothstep((noise.fbm(p, scales.planet(560), 2, SALT_CRUST + 90) + 0.1) / 0.4);
             if (hereDives > 0) subduction(mix, hereDives, s, (-d + strikeShift) / strikeWidth, terrane);
             if (otherDives > 0) subduction(mix, otherDives, s, (d + strikeShift) / strikeWidth, terrane);
+            if (structuralRelief() && hereDives + otherDives > 0) {
+                double belts = beltStrength(p, 1);
+                if (hereDives > 0) retroArc(mix, hereDives, s, belts, p, (-d + strikeShift) / strikeWidth);
+                if (otherDives > 0) retroArc(mix, otherDives, s, belts, p, (d + strikeShift) / strikeWidth);
+            }
             return mix.result();
         }
         if (closing < -TRANSFORM_THRESHOLD) {
@@ -817,6 +1044,14 @@ public final class TectonicTerrain {
                 // continental rift valley with raised shoulders, deep enough to flood where it is strongest
                 mix.add(1 - ridgeWeight, s * (-40 * gauss(w, 260) + 10 * gauss(Math.abs(w) - 420, 160) + shelves), 0, "rift",
                         new Geo(0, 0, s * gauss(w, 320), 0, 0, 0));
+                if (structuralRelief()) {
+                    // broad extension beyond the axial valley breaks the crust into tilted fault blocks: ranges with
+                    // long back slopes and steep fault scarps, separated by flat basins. Some rifts stay narrow.
+                    double a = Math.abs(w);
+                    double belt = beltStrength(p, 2) * smoothstep((a - 220) / 140) * (1 - smoothstep((a - 950) / 250));
+                    double blocks = belt > 0.01 ? belt * faultBlocks(p, w, SALT_STRUCTURE + 10) : 0;
+                    mix.structure(1 - ridgeWeight, 0, s * RANGE_HEIGHT * blocks, 0);
+                }
             }
             if (ridgeWeight > 0) {
                 // mid-ocean ridge with an axial rift valley along its crest
@@ -847,6 +1082,54 @@ public final class TectonicTerrain {
                 new Geo(0, s * range, 0, 0, 0, s * (gauss(u + 60, 150) + 0.4 * accreted)));
     }
 
+    /**
+     * Structural relief of an ocean-continent margin (revision 3+): the crest spine of the coastal range, and behind
+     * it a retro-arc fold-and-thrust belt and foreland basin (like the sub-Andean belt), where {@code belts} allows.
+     */
+    private void retroArc(BoundaryEffect.Mix mix, double weight, double s, double belts, Vec p, double u) {
+        double behind = u - 300;
+        double belt = belts * asymGauss(behind - 420, 200, 230);
+        double folds = belt > 0.01 ? belt * foldRidges(p, u, SALT_STRUCTURE + 5) : 0;
+        mix.structure(weight, s * gauss(behind, 75), s * (FOLD_HEIGHT * folds - FORELAND_DEPTH * gauss(behind - 760, 220)), s * belt);
+    }
+
+    /**
+     * 0..1: how strongly a structural belt develops along this stretch of a boundary. Varies slowly along strike, so
+     * some ranges have broad fold belts or fault-block provinces and others end in a plain mountain front.
+     */
+    private double beltStrength(Vec p, int kind) {
+        return smoothstep((noise.fbm(p, STRIKE_SCALE * 0.7, 2, SALT_STRUCTURE + 20 + kind) + 0.25) / 0.5);
+    }
+
+    /**
+     * 0..1 fold ridges across a fold-and-thrust belt: narrow anticlines between broad synclines, each plunging out
+     * along strike at its own place, so neighbouring folds end en echelon. {@code u} is the across-belt coordinate
+     * in reference blocks, shared by both plates' views of the boundary.
+     */
+    private double foldRidges(Vec p, double u, int salt) {
+        double wavelength = FOLD_WAVELENGTH * scales.mountainFactor() / scales.planetFactor();
+        // the phase wanders along strike, so the folds bend and fan rather than running ruler-straight
+        double phase = u / wavelength + 0.45 * noise.fbm(p, scales.mountain(FOLD_WAVELENGTH * 5), 2, salt);
+        double c = 0.5 + 0.5 * Math.cos(2 * Math.PI * phase);
+        // per-fold closures; continuous, because neighbouring folds meet along syncline axes where c is zero
+        int fold = (int) (Math.round(phase) & 255);
+        double closure = smoothstep((noise.fbm(p, scales.mountain(FOLD_WAVELENGTH * 7), 2, salt + 1 + fold) + 0.35) / 0.45);
+        return c * c * closure;
+    }
+
+    /**
+     * 0..1 tilted fault blocks across a rift flank: each block's back slope rises gently away from its basin and ends
+     * in a short, steep fault scarp. Blocks die out along strike independently, like basin-and-range ranges.
+     */
+    private double faultBlocks(Vec p, double w, int salt) {
+        double wavelength = RANGE_WAVELENGTH * scales.mountainFactor() / scales.planetFactor();
+        double phase = Math.abs(w) / wavelength + 0.3 * noise.fbm(p, scales.mountain(RANGE_WAVELENGTH * 4), 2, salt);
+        double f = phase - Math.floor(phase);
+        double tilt = f < 0.78 ? Math.pow(f / 0.78, 1.6) : 1 - smoothstep((f - 0.78) / 0.22);
+        int block = (int) ((long) Math.floor(phase) & 255);
+        return tilt * smoothstep((noise.fbm(p, scales.mountain(RANGE_WAVELENGTH * 3), 2, salt + 1 + block) + 0.2) / 0.5);
+    }
+
     /** Sum of the profiles of all nearby edges of the plate under the point (each continuous, so the sum is too). */
     private BoundaryEffect boundaries(PlateNeighbourhood hood, Vec p) {
         // the sum of edge profiles as seen from each plate near the point, blended with weights that are equal on an
@@ -855,13 +1138,14 @@ public final class TectonicTerrain {
         Plate[] plates = hood.plates();
         double[] dist = hood.siteDistance();
         double nearestDist = dist[hood.nearest()];
-        double weightSum = 0, elevation = 0, mountain = 0, fabric = 0;
+        double weightSum = 0, elevation = 0, mountain = 0, fabric = 0, spine = 0, structure = 0, folds = 0;
         for (int h = 0; h < plates.length; h++) {
             double e = (dist[h] - nearestDist) / PLATE_VIEW_BLEND;
             if (e >= 1) continue;
             double weight = 1 - smoothstep(e);
-            fabric += weight * abyssalFabric(plates[h], p);
-            double viewElevation = 0, viewMountain = 0;
+            // (revision 11+ works the fabric out only where it shows: see blendedFabric)
+            if (!planetScaleRelief()) fabric += weight * abyssalFabric(plates[h], p);
+            double viewElevation = 0, viewMountain = 0, viewSpine = 0, viewStructure = 0, viewFolds = 0;
             for (int n = 0; n < plates.length; n++) {
                 // signed: negative when the other plate is nearer, i.e. the point lies past the edge between them
                 double d = (dist[n] - dist[h]) / 2;
@@ -871,10 +1155,16 @@ public final class TectonicTerrain {
                 double taper = 1 - smoothstep((Math.abs(d) - (BOUNDARY_REACH - BOUNDARY_TAPER)) / BOUNDARY_TAPER);
                 viewElevation += effect.elevation() * taper;
                 viewMountain += effect.mountain() * taper;
+                viewSpine += effect.spine() * taper;
+                viewStructure += effect.structure() * taper;
+                viewFolds += effect.folds() * taper;
             }
             weightSum += weight;
             elevation += weight * viewElevation;
             mountain += weight * Math.min(1, viewMountain);
+            spine += weight * Math.min(1, viewSpine);
+            structure += weight * viewStructure;
+            folds += weight * Math.min(1, viewFolds);
         }
         PlateHit hit = hood.hit();
         String kind = BoundaryEffect.NONE.kind();
@@ -883,7 +1173,8 @@ public final class TectonicTerrain {
             kind = boundary(hit.nearest(), hit.across(), hit.edgeDistance(), p,
                     continental(hood.crust(hood.nearest(), p)), continental(hood.crust(across, p))).kind();
         }
-        return new BoundaryEffect(elevation / weightSum, mountain / weightSum, kind, fabric / weightSum, Geo.NONE);
+        return new BoundaryEffect(elevation / weightSum, mountain / weightSum, kind, fabric / weightSum, Geo.NONE,
+                spine / weightSum, structure / weightSum, folds / weightSum);
     }
 
     // ---------------------------------------------------------------- height
@@ -900,6 +1191,18 @@ public final class TectonicTerrain {
 
     /** {height, waterLevel} of a column: interpolated from the sample grid, then carved by rivers. */
     public int[] columnAt(int x, int z) {
+        return columnAt(x, z, true);
+    }
+
+    /**
+     * {@link #columnAt} without headwater streams (revision 3+; identical before): for scattered structural searches,
+     * where routing the streams around every probe would cost far more than the probe itself.
+     */
+    public int[] groundColumnAt(int x, int z) {
+        return columnAt(x, z, false);
+    }
+
+    private int[] columnAt(int x, int z, boolean localStreams) {
         // the same rule as chunkColumns: raw columns for this column and its four neighbours, then containment
         java.util.Map<Long, double[]> parts = new java.util.HashMap<>();
         java.util.function.LongFunction<double[]> part = key -> parts.computeIfAbsent(key,
@@ -912,7 +1215,7 @@ public final class TectonicTerrain {
         };
         java.util.Map<Long, int[]> columns = new java.util.HashMap<>();
         return containedColumn(x, z, (qx, qz) -> columns.computeIfAbsent(gridKey(qx, qz),
-                unused -> rawColumnAt(qx, qz, eroded)));
+                unused -> rawColumnAt(qx, qz, eroded, localStreams)));
     }
 
     /**
@@ -921,15 +1224,16 @@ public final class TectonicTerrain {
      * {@link #columnAt}. About a dozen times cheaper than an isolated {@link #columnAt}.
      */
     public int[] lodColumnAt(double x, double z) {
-        return finishColumn(x, z, erodedParts(x, z)[1]);
+        // headwater streams are a few blocks wide: below distant-terrain resolution, and costly to route per sample
+        return finishColumn(x, z, erodedParts(x, z)[1], false);
     }
 
-    private int[] rawColumnAt(int x, int z, java.util.function.LongFunction<Double> eroded) {
+    private int[] rawColumnAt(int x, int z, java.util.function.LongFunction<Double> eroded, boolean localStreams) {
         int x0 = Math.floorDiv(x, SAMPLE_STEP) * SAMPLE_STEP;
         int z0 = Math.floorDiv(z, SAMPLE_STEP) * SAMPLE_STEP;
         double fx = (x - x0) / (double) SAMPLE_STEP, fz = (z - z0) / (double) SAMPLE_STEP;
-        return rawColumn(x, z, fx, fz, eroded.apply(gridKey(x0, z0)), eroded.apply(gridKey(x0 + SAMPLE_STEP, z0)),
-                eroded.apply(gridKey(x0, z0 + SAMPLE_STEP)), eroded.apply(gridKey(x0 + SAMPLE_STEP, z0 + SAMPLE_STEP)));
+        return finishColumn(x, z, detailedHeight(x, z, fx, fz, eroded.apply(gridKey(x0, z0)), eroded.apply(gridKey(x0 + SAMPLE_STEP, z0)),
+                eroded.apply(gridKey(x0, z0 + SAMPLE_STEP)), eroded.apply(gridKey(x0 + SAMPLE_STEP, z0 + SAMPLE_STEP))), localStreams);
     }
 
     private static long gridKey(int x, int z) {
@@ -941,7 +1245,7 @@ public final class TectonicTerrain {
      * Detail is stronger on steep ground (rockier) and weaker on flat ground and the sea floor.
      */
     private int[] rawColumn(double x, double z, double fx, double fz, double v00, double v10, double v01, double v11) {
-        return finishColumn(x, z, detailedHeight(x, z, fx, fz, v00, v10, v01, v11));
+        return finishColumn(x, z, detailedHeight(x, z, fx, fz, v00, v10, v01, v11), true);
     }
 
     private double detailedHeight(double x, double z, double fx, double fz, double v00, double v10, double v01, double v11) {
@@ -1014,14 +1318,14 @@ public final class TectonicTerrain {
      * Applies hydrology (lake plains, river and flood channels, and sea/lake/river water) to an interpolated column
      * height. Done per column, so narrow channels are not smeared. Water is always explicit: {height, waterLevel}.
      */
-    private int[] finishColumn(double x, double z, double height) {
+    private int[] finishColumn(double x, double z, double height, boolean localStreams) {
         Hydrology water = hydrology();
         if (water == null) {
             // unbounded maps have no routed water: everything below sea level is sea
             int h = (int) Math.floor(height);
             return new int[]{h, h < seaLevel - 1 ? seaLevel - 1 : NO_WATER};
         }
-        Hydrology.Column column = water.column(x, z, height);
+        Hydrology.Column column = water.column(x, z, height, localStreams);
         double ground = column.height(), head = column.waterLevel();
         if (head > seaLevel - 1 && head > ground
                 && water.waterBody(x, z, true, ground) != Hydrology.WaterBody.LAKE) {
@@ -1038,6 +1342,11 @@ public final class TectonicTerrain {
         int level = Double.isInfinite(head) ? NO_WATER : (int) Math.floor(head);
         if (!inlandWater && coasts.marineOpening(x, z, carved)) level = Math.max(level, seaLevel - 1);
         return new int[]{carved, level > carved ? level : NO_WATER};
+    }
+
+    /** Whether {@link #hydrology} is already worked out (or not needed): asking for it then won't wait for routing. */
+    public boolean hydrologyReady() {
+        return !shape.bounded() || hydrology != null;
     }
 
     /** Seas, lakes and rivers, worked out once (lazily) for bounded maps; null for unbounded ones. */
@@ -1060,12 +1369,32 @@ public final class TectonicTerrain {
                                     case SANDSTONE, CONGLOMERATE, LIMESTONE, DOLOMITE -> 0.65;
                                     default -> 0.15;
                                 };
-                            }, this::detailedHeightForWater);
+                            }, this::detailedHeightForWater, structuralRelief());
                     hydrology = water;
                 }
             }
         }
         return water;
+    }
+
+    /**
+     * Height in blocks that structural relief (fold ridges, fault blocks, foreland basins) adds at a column, so the
+     * rock layers can be folded and lifted with it. Interpolated from a lattice; 0 before revision 3.
+     */
+    public double structuralHeight(double x, double z) {
+        if (!structuralRelief()) return 0;
+        double step = shape.periodicCell(STRUCTURE_STEP), gx = x / step, gz = z / STRUCTURE_STEP;
+        int i = (int) Math.floor(gx), j = (int) Math.floor(gz);
+        return bilerp(gx - i, gz - j, structureGrid.get(shape.wrapCellX(i, step), 0, j),
+                structureGrid.get(shape.wrapCellX(i + 1, step), 0, j),
+                structureGrid.get(shape.wrapCellX(i, step), 0, j + 1),
+                structureGrid.get(shape.wrapCellX(i + 1, step), 0, j + 1));
+    }
+
+    private double computeStructure(int i, int j) {
+        double x = i * shape.periodicCell(STRUCTURE_STEP), z = j * (double) STRUCTURE_STEP;
+        Vec p = shape.surfacePoint(x, z);
+        return boundaries(plates(p), p).structure() * verticalScale;
     }
 
     /** Base terrain height (before erosion and rivers), for coarse uses such as climate. */
@@ -1135,7 +1464,7 @@ public final class TectonicTerrain {
 
     /** {height, waterLevel} at one point without grid interpolation (for previews). */
     public int[] sampleColumn(double x, double z) {
-        return finishColumn(x, z, erodedSample(x, z));
+        return finishColumn(x, z, erodedSample(x, z), false);
     }
 
     /** Base height plus erosion, with the gradient from the neighbouring grid points. */
@@ -1254,7 +1583,7 @@ public final class TectonicTerrain {
      * One sample point: the full height, and the broad surface (regions and plate boundaries only, without mountain
      * relief, hills and seabed noise) that the erosion filter takes its flow direction from.
      */
-    record Sample(double height, double broad) {
+    record Sample(double height, double broad, double edifice) {
     }
 
     /** Raw height at one sample point. */
@@ -1264,6 +1593,18 @@ public final class TectonicTerrain {
     }
 
     Sample sampleParts(double x, double z) {
+        return sampleParts(x, z, null, true);
+    }
+
+    /** Indices into the optional stage array filled by {@link #sampleParts(double, double, double[])}. */
+    private static final int PART_REGIONS = 0, PART_BOUNDARY = 1, PART_MOUNTAINS = 2, PART_HILLS = 3, PART_TERRACES = 4,
+            PART_STRUCTURE = 5, PART_VOLCANO = 6, PART_COUNT = 7;
+
+    /**
+     * @param parts if not null, receives each stage's contribution in blocks (see the {@code PART_} indices); only
+     *              diagnostics pass one, so the generation path stays unchanged
+     */
+    private Sample sampleParts(double x, double z, double @org.jspecify.annotations.Nullable [] parts, boolean withVolcanoes) {
         Vec p = shape.surfacePoint(x, z);
         double[] regions = blendedRegions(surfaceWarp(p, REGION_WARP_SCALE, REGION_WARP, 3, SALT_REGION_WARP));
         double elevation = regions[0];
@@ -1280,7 +1621,15 @@ public final class TectonicTerrain {
         elevation = TerrainNoise.lerp(coastBlend, elevation, coastDatum);
         BoundaryEffect boundary = boundaries(hood, p);
         elevation += boundary.elevation();
+        if (planetScaleRelief()) {
+            elevation += regionalRelief(p);
+            // the shoreface: waves plane shoals down to wave base and coastal plains build up just above the sea, so
+            // little ground lies within a few metres of sea level and the coast is a line, not a land/water maze
+            elevation += SHOREFACE_STEP * Math.tanh(elevation / SHOREFACE_WIDTH);
+        }
         double broad = elevation;
+        // structural ridges and basins stay out of the broad surface: gullies keep draining across the belt
+        if (structuralRelief()) elevation += boundary.structure();
         // seamounts rise only from the deep ocean floor
         double deep = 1 - smoothstep((elevation + 40) / 30);
         if (deep > 0) elevation += deep * seamounts(x, z);
@@ -1295,26 +1644,116 @@ public final class TectonicTerrain {
         double recipeWeight = land * (1 - Math.min(1, boundary.mountain() * 2));
         double hillWavelength = TerrainNoise.lerp(recipeWeight, 220, regions[2]);
         double hillAmplitude = TerrainNoise.lerp(recipeWeight, 1, regions[3]);
-        double hills = noise.fbm(p, hillWavelength, 4, SALT_HILLS) * hillAmplitude
+        double hills = (planetScaleRelief() ? blendedHills(p, regions, recipeWeight) : noise.fbm(p, hillWavelength, 4, SALT_HILLS)) * hillAmplitude
                 * (3 + 14 * land) * TerrainNoise.lerp(land, 1, hillScale);
-        double mountains = boundary.mountain() > 0.01 ? boundary.mountain() * mountainRelief(p, hood.hit().edgeDistance()) * 140 : 0;
+        double mountains = 0, spineRelief = 0;
+        if (boundary.mountain() > 0.01) {
+            double relief = mountainRelief(p, hood.hit().edgeDistance());
+            // in a fold-and-thrust belt the cover is folded into orderly parallel ridges rather than chaotic peaks
+            if (structuralRelief()) relief *= 1 - 0.75 * Math.min(1, boundary.folds());
+            if (structuralRelief() && boundary.spine() > 0.01) {
+                // a continuous main divide along the range axis, with the ridged peaks rising out of it
+                double withSpine = smoothMax(relief, SPINE_FLOOR * boundary.spine(), 0.12);
+                spineRelief = boundary.mountain() * (withSpine - relief) * 140;
+                relief = withSpine;
+            }
+            mountains = boundary.mountain() * relief * 140;
+        }
         // Mature interior uplands retain broad worn ridges, rather than borrowing active-belt pinnacles.
         double maturity = smoothstep((noise.fbm(p, scales.planet(1800), 2, SALT_CHARACTER + 80) - 0.05) / 0.3);
         double worn = land * uplands * maturity * (1 - Math.min(1, boundary.mountain() * 2));
         if (worn > 0.01) mountains += 28 * worn * Math.pow(noise.ridged(p, 650, 3, SALT_MOUNTAINS + 90), 0.65);
         // sea floor: abyssal hills aligned with spreading, plus small-scale roughness
-        double seabed = (1 - land) * (boundary.fabric() * 9 + noise.fbm(p, 90, 3, SALT_SEABED) * 3);
+        // (revision 11+: abyssal hills only on the deep ocean floor, like the seamounts; shelves and lowlands are smooth)
+        double fabric = !planetScaleRelief() ? boundary.fabric() : deep * (1 - land) > 1e-3 ? deep * blendedFabric(hood, p) : 0;
+        double seabed = (1 - land) * (fabric * 9 + noise.fbm(p, 90, 3, SALT_SEABED) * 3);
         double roughness = Math.sqrt(verticalScale);
+        if (planetScaleRelief()) {
+            // Coastal plains and the inner shelf are built of young sediment, which buries the older hills: near sea
+            // level the hills flatten, so the shore follows the broad (fractal) surface instead of every hilltop.
+            double nearSea = 1 - smoothstep(Math.abs(elevation * verticalScale) / (COASTAL_PLAIN_RELIEF * roughness));
+            hills *= 1 - 0.75 * nearSea;
+            seabed *= 1 - 0.75 * nearSea;
+        }
         double height = seaLevel + (elevation + mountains) * verticalScale + (hills + seabed) * roughness;
+        double terraces = 0;
         if (plateau > 0 && height > seaLevel) {
             // stepped plateaus with escarpments: a smooth staircase, steep at each step's edge
             // Terrace the broad plateau structure, not every local hill: the latter made concentric exposure rings.
             double step = TERRACE_STEP * roughness, relative = Math.max(0, elevation * verticalScale);
             double level = Math.floor(relative / step), f = relative / step - level;
             double terraced = (level + f * f * f * f) * step;
-            height += plateau * (terraced - relative);
+            terraces = plateau * (terraced - relative);
+            height += terraces;
         }
-        return new Sample(height, seaLevel + broad * verticalScale);
+        if (parts != null) {
+            parts[PART_REGIONS] = seaLevel + (broad - boundary.elevation()) * verticalScale;
+            parts[PART_BOUNDARY] = boundary.elevation() * verticalScale;
+            parts[PART_MOUNTAINS] = mountains * verticalScale;
+            // seamounts are part of the ocean-floor detail
+            parts[PART_HILLS] = (elevation - broad - (structuralRelief() ? boundary.structure() : 0)) * verticalScale
+                    + (hills + seabed) * roughness;
+            parts[PART_TERRACES] = terraces;
+            // structure: fold ridges, fault blocks, basins and the crest spine (also included in the mountain part)
+            parts[PART_STRUCTURE] = ((structuralRelief() ? boundary.structure() : 0) + spineRelief) * verticalScale;
+            parts[PART_MOUNTAINS] += (structuralRelief() ? boundary.structure() : 0) * verticalScale;
+        }
+        // volcanic edifices (revision 5+) sit on top of everything, and in the broad surface too, so gullies radiate
+        double edifice = withVolcanoes && volcanoes != null ? volcanoes.apply(x, z, height) - height : 0;
+        if (parts != null) parts[PART_VOLCANO] = edifice;
+        return new Sample(height + edifice, seaLevel + broad * verticalScale + edifice, edifice);
+    }
+
+    /**
+     * Hill noise blended across landform recipes (revision 11+): each recipe's hills at its own fixed wavelength, the
+     * noises mixed by the recipes' weights (normalised so the mix keeps the same spread). Before, one noise was sampled
+     * at the blended wavelength. Noise at p / wavelength, with p the point on the planet, shifts by |p| times the
+     * wavelength's relative change: on an Earth-sized planet (|p| about 6 million blocks) a blend across a region
+     * edge squeezed the noise about 30-fold along the blend direction, into parallel streaks hundreds of blocks
+     * long, all running the same way.
+     *
+     * @param recipeWeight how much the recipes apply (the rest is the mixed recipe's default hills)
+     */
+    private double blendedHills(Vec p, double[] regions, double recipeWeight) {
+        LandformRecipe[] recipes = LandformRecipe.values();
+        double sum = 0, squares = 0;
+        for (int k = 0; k < recipes.length; k++) {
+            double w = recipeWeight * regions[4 + k] + (recipes[k] == LandformRecipe.MIXED ? 1 - recipeWeight : 0);
+            if (w < 1e-3) continue;
+            sum += w * noise.fbm(p, recipes[k].wavelength, 4, SALT_HILLS);
+            squares += w * w;
+        }
+        return squares > 0 ? sum / Math.sqrt(squares) : 0;
+    }
+
+    /** Shoreface steepening (revision 11+), elevation units: how far ground is pushed away from sea level, and over what. */
+    static final double SHOREFACE_STEP = 3, SHOREFACE_WIDTH = 2;
+    /** Blocks (times the root of the vertical scale) above and below sea level over which coastal sediment buries hills. */
+    static final double COASTAL_PLAIN_RELIEF = 6;
+    /** Shortest regional-relief wavelength (blocks): local hills and mountains cover everything shorter. */
+    static final double REGIONAL_MIN_WAVELENGTH = 1024;
+    /** Regional relief of the longest octave (elevation units), and the gain per halving of the wavelength. */
+    static final double REGIONAL_AMPLITUDE = 5, REGIONAL_GAIN = 0.6;
+
+    /**
+     * Regional relief (revision 11+), in elevation units: the undulation of the land and sea floor between the size of
+     * local hills and that of geological provinces. Province-scale sizes grow with the planet but local hills do not,
+     * so on large planets the scales in between were empty, and lowlands and shelves lay dead flat for tens of
+     * kilometres with coastlines that were smooth arcs. Real relief is roughly self-affine over this range (amplitude
+     * growing as wavelength^0.7 or so, which gives coastlines of fractal dimension about 1.25, as measured for real
+     * ones by Mandelbrot and Richardson). The octaves run from half a province down to
+     * {@link #REGIONAL_MIN_WAVELENGTH}, so the reference planet, whose provinces are smaller, gets none.
+     */
+    private double regionalRelief(Vec p) {
+        double sum = 0, amplitude = REGIONAL_AMPLITUDE;
+        int octave = 0;
+        for (double wavelength = REGION_SPACING / 2; wavelength >= REGIONAL_MIN_WAVELENGTH / 2; wavelength /= 2.03, octave++) {
+            // fade the shortest octave in, so planets of every size get continuous amounts
+            double weight = Math.min(1, Math.log(wavelength / (REGIONAL_MIN_WAVELENGTH / 2)) / Math.log(2.03));
+            sum += weight * amplitude * noise.noise(p.x() / wavelength, p.y() / wavelength, p.z() / wavelength, SALT_REGIONAL + octave * 1013);
+            amplitude *= REGIONAL_GAIN;
+        }
+        return sum;
     }
 
     /** Scattered seamounts (in elevation units), some flat-topped like guyots, on a coarse cell grid. */
@@ -1352,6 +1791,7 @@ public final class TectonicTerrain {
         double reach = nearest + REGION_BLEND + (shape.projection() == WorldShape.Projection.FLAT ? 0 : REGION_SPACING / 2);
         int cx = (int) Math.floor(w.x() / REGION_SPACING), cy = (int) Math.floor(w.y() / REGION_SPACING), cz = (int) Math.floor(w.z() / REGION_SPACING);
         double weightSum = 0, elevation = 0, hotspot = 0, hillScale = 0, hillAmplitude = 0;
+        double[] recipeWeights = new double[LandformRecipe.values().length];
         for (int dx = -2; dx <= 2; dx++) {
             double bx = axisDistance(w.x(), cx + dx);
             if (bx > reach) continue;
@@ -1373,10 +1813,17 @@ public final class TectonicTerrain {
                     LandformRecipe recipe = LandformRecipe.forProvince(erosionGeology.province(new Geology.ProvinceRef(provinceKey(r), r.type())));
                     hillScale += weight * recipe.wavelength;
                     hillAmplitude += weight * recipe.amplitude;
+                    recipeWeights[recipe.ordinal()] += weight;
                 }
             }
         }
-        return new double[]{elevation / weightSum, hotspot / weightSum, hillScale / weightSum, hillAmplitude / weightSum};
+        double[] result = new double[4 + recipeWeights.length];
+        result[0] = elevation / weightSum;
+        result[1] = hotspot / weightSum;
+        result[2] = hillScale / weightSum;
+        result[3] = hillAmplitude / weightSum;
+        for (int k = 0; k < recipeWeights.length; k++) result[4 + k] = recipeWeights[k] / weightSum;
+        return result;
     }
 
     /** Distance along one axis from a coordinate to a region cell (0 if inside it). */
@@ -1398,6 +1845,71 @@ public final class TectonicTerrain {
         double grain = 0.5 + 0.5 * Math.cos(2 * Math.PI * (edgeDistance / scales.mountain(420)
                 + 2.2 * noise.fbm(p, scales.mountain(520), 2, SALT_MOUNTAINS + 50)));
         return Math.clamp(peaks * (0.55 + 0.6 * massifs) + 0.15 * grain * peaks, 0, 1);
+    }
+
+    /**
+     * One step of {@link #explain}: what a generation stage did to a column, in blocks.
+     *
+     * @param value  the stage's contribution (or, for stages marked absolute, the height after it)
+     * @param absolute whether {@code value} is a height rather than a change
+     */
+    public record Stage(String name, double value, boolean absolute, String note) {
+    }
+
+    /** The "hills and sea floor" stage of {@link #explain} alone, without routing (tests). */
+    double hillsStage(double x, double z) {
+        double[] parts = new double[PART_COUNT];
+        sampleParts(x, z, parts, false);
+        return parts[PART_HILLS];
+    }
+
+    /**
+     * Diagnostic breakdown of one column into the stages that built it, in generation order: regional datum, plate
+     * boundaries, mountain relief, hills and sea floor, plateau terraces, glaciation, erosion, grid smoothing and
+     * player-scale detail, then hydrology and the coast. Worked out on demand (about as costly as a few isolated
+     * {@link #columnAt} calls); nothing is stored per column. The final stage equals {@link #columnAt}.
+     */
+    public java.util.List<Stage> explain(int x, int z) {
+        java.util.List<Stage> stages = new java.util.ArrayList<>();
+        double[] parts = new double[PART_COUNT];
+        Sample sample = sampleParts(x, z, parts, true);
+        Vec p = shape.surfacePoint(x, z);
+        PlateNeighbourhood hood = plates(p);
+        BoundaryEffect boundary = boundaries(hood, p);
+        stages.add(new Stage("regions", parts[PART_REGIONS], true, "province datum and coastal crust blend"));
+        stages.add(new Stage("plate boundaries", parts[PART_BOUNDARY], false,
+                String.format(java.util.Locale.ROOT, "%s, edge %.0f blocks away", boundary.kind(), hood.hit().edgeDistance())));
+        if (generationRevision >= 3) {
+            stages.add(new Stage("structural relief", parts[PART_STRUCTURE], false,
+                    String.format(java.util.Locale.ROOT, "spine %.2f, fold belt %.2f", boundary.spine(), boundary.folds())));
+        }
+        stages.add(new Stage("mountain relief", parts[PART_MOUNTAINS] - parts[PART_STRUCTURE], false,
+                String.format(java.util.Locale.ROOT, "strength %.2f", boundary.mountain())));
+        stages.add(new Stage("hills and sea floor", parts[PART_HILLS], false, ""));
+        stages.add(new Stage("plateau terraces", parts[PART_TERRACES], false, ""));
+        if (volcanoes != null) {
+            String volcano = describeVolcano(x, z);
+            stages.add(new Stage("volcanic edifice", parts[PART_VOLCANO], false, volcano == null ? "" : volcano));
+        }
+        double raw = sample.height();
+        stages.add(new Stage("relief", raw, true, String.format(java.util.Locale.ROOT, "broad surface y %.1f", sample.broad())));
+        double glaciated = sample(x, z);
+        stages.add(new Stage("glaciation", glaciated - raw, false, glaciationStrength == 0 ? "off" : ""));
+        double[] eroded = computeErodedParts(x, z);
+        stages.add(new Stage("erosion", eroded[1] - eroded[0], false,
+                String.format(java.util.Locale.ROOT, "gully position %.2f", eroded[2])));
+        double detailed = detailedHeightForWater(x, z);
+        stages.add(new Stage("grid and detail", detailed - eroded[1], false, "4-block grid, smoothing, block-scale noise"));
+        Hydrology water = hydrology();
+        if (water != null) {
+            Hydrology.Column hydro = water.column(x, z, detailed);
+            stages.add(new Stage("hydrology", hydro.height() - detailed, false, Double.isInfinite(hydro.waterLevel()) ? "dry"
+                    : String.format(java.util.Locale.ROOT, "%s, water y %.1f",
+                    water.waterBody(x, z, true, hydro.height()).name().toLowerCase(java.util.Locale.ROOT), hydro.waterLevel())));
+        }
+        int[] column = columnAt(x, z);
+        stages.add(new Stage("final column", column[0], true, column[1] == NO_WATER ? "dry" : "water y " + column[1]));
+        return stages;
     }
 
     /** One line for the debug screen. */
@@ -1430,6 +1942,12 @@ public final class TectonicTerrain {
     /** A bell curve with a different width on each side of its peak (for steep and gentle flanks). */
     private static double asymGauss(double v, double sigmaBelow, double sigmaAbove) {
         return gauss(v, v < 0 ? sigmaBelow : sigmaAbove);
+    }
+
+    /** A maximum with a rounded join over {@code k}, so a crest floor meets the peaks without a crease. */
+    private static double smoothMax(double a, double b, double k) {
+        double h = Math.clamp(0.5 + 0.5 * (a - b) / k, 0, 1);
+        return TerrainNoise.lerp(h, b, a) + k * h * (1 - h);
     }
 
     private static double smoothstep(double t) {

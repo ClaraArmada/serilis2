@@ -42,7 +42,16 @@ public enum RockType {
     BANDED_IRON(Category.SEDIMENTARY, true, SandType.RED, SoilParent.CLAYEY),
     ANTHRACITE(Category.METAMORPHIC, true, SandType.BLACK, SoilParent.LOAMY),
     GRAPHITE(Category.METAMORPHIC, true, SandType.BLACK, SoilParent.SILTY),
-    AMPHIBOLITE(Category.METAMORPHIC, true, SandType.GREEN, SoilParent.VOLCANIC);
+    AMPHIBOLITE(Category.METAMORPHIC, true, SandType.GREEN, SoilParent.VOLCANIC),
+    // ore-bearing rocks of generator revision 7+ (the packed loose-rock and boulder ids hold 32 rock types)
+    /** Kimberlite: the blue-green, brecciated rock of the pipes that bring diamonds up from the mantle. */
+    KIMBERLITE(Category.INTRUSIVE, false, SandType.GREEN, SoilParent.VOLCANIC),
+    /** Pegmatite: giant-crystal granite of dikes and pods around intrusions; gems and rare metals. */
+    PEGMATITE(Category.INTRUSIVE, false, SandType.PINK, SoilParent.SANDY),
+    /** Skarn: garnet-pyroxene rock where an intrusion met carbonate; iron, copper and tungsten. */
+    SKARN(Category.METAMORPHIC, false, SandType.GREEN, SoilParent.LOAMY),
+    /** Massive sulfide: lenses of pyrite and copper-zinc sulfides from ancient sea-floor vents. */
+    MASSIVE_SULFIDE(Category.METAMORPHIC, false, SandType.BLACK, SoilParent.CLAYEY);
 
     public enum Category {
         SEDIMENTARY, METAMORPHIC, INTRUSIVE, EXTRUSIVE
@@ -113,10 +122,21 @@ public enum RockType {
     public double erosionResistance() {
         return switch (this) {
             case COAL, ANTHRACITE, GRAPHITE, CLAYSTONE, SHALE, ROCK_SALT -> 0.2;
+            case KIMBERLITE -> 0.3;
+            case MASSIVE_SULFIDE -> 0.5;
             case CHALK -> 0.35;
             case SLATE, PHYLLITE, SCHIST, CONGLOMERATE -> 0.6;
             case LIMESTONE, DOLOMITE, MARBLE, SANDSTONE, BANDED_IRON -> 0.75;
             default -> 0.9;
+        };
+    }
+
+    /** A rare extra drop besides the cobblestone (gem-bearing rocks), or null. */
+    public String bonusProduct() {
+        return switch (this) {
+            case KIMBERLITE -> "minecraft:diamond";
+            case PEGMATITE -> "minecraft:emerald";
+            default -> null;
         };
     }
 
@@ -125,7 +145,8 @@ public enum RockType {
         return switch (this) {
             case COAL, ANTHRACITE -> "minecraft:coal";
             case PORPHYRY_COPPER -> "minecraft:raw_copper";
-            case BANDED_IRON -> "minecraft:raw_iron";
+            case BANDED_IRON, SKARN -> "minecraft:raw_iron";
+            case MASSIVE_SULFIDE -> "minecraft:raw_copper";
             default -> null;
         };
     }

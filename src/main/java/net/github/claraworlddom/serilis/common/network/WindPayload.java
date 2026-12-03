@@ -7,7 +7,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import io.netty.buffer.ByteBuf;
 
-/** The wind (m/s, x east, z south) a player is exposed to; zero when sheltered. Sent by the server about once a second. */
+/** The free wind (m/s, x east, z south) around a player, before shelter (the client shelters it per block). Sent about once a second. */
 public record WindPayload(float x, float z) implements CustomPacketPayload {
     public static final Type<WindPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(Serilis.MODID, "wind"));
     public static final StreamCodec<ByteBuf, WindPayload> STREAM_CODEC = StreamCodec.composite(

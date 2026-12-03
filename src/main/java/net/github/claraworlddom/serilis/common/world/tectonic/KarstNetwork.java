@@ -20,7 +20,8 @@ final class KarstNetwork {
         for (int a = 0; a < 4; a++) for (int b = 0; b < 4; b++) {
             double x = (cx + 0.2 + a * 0.2) * step, z = (cz + 0.2 + b * 0.2) * REGION;
             if (!shape.contains((int) Math.floor(x), (int) Math.floor(z))) continue;
-            int[] column = terrain.columnAt((int) Math.floor(x), (int) Math.floor(z));
+            // candidate exposures only: headwater streams barely change them, and routing them per probe is costly
+            int[] column = terrain.groundColumnAt((int) Math.floor(x), (int) Math.floor(z));
             if (column[1] > column[0]) continue;
             Strata strata = geology.column(x, z, column[0]);
             RockType rock = RockType.byIndex(strata.rockAt(column[0]));

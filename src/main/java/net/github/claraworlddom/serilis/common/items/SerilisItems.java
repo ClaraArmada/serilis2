@@ -2,6 +2,10 @@ package net.github.claraworlddom.serilis.common.items;
 
 import net.github.claraworlddom.serilis.Serilis;
 import net.github.claraworlddom.serilis.common.blocks.SerilisBlocks;
+import net.github.claraworlddom.serilis.common.fluids.MoltenRockBucketItem;
+import net.github.claraworlddom.serilis.common.fluids.SerilisFluids;
+import net.github.claraworlddom.serilis.common.world.geology.Deposit;
+import net.github.claraworlddom.serilis.common.world.geology.MagmaComposition;
 import net.github.claraworlddom.serilis.common.world.geology.RockType;
 import net.github.claraworlddom.serilis.common.world.geology.SandType;
 import net.minecraft.core.component.DataComponents;
@@ -94,10 +98,39 @@ public class SerilisItems {
 
     public static final DeferredItem<BlockItem> FIRN = ITEMS.registerSimpleBlockItem("firn", SerilisBlocks.FIRN);
 
+    /** Bucket of molten rock ({@code molten_rock_bucket}): it carries the composition and heat it holds. */
+    public static final DeferredItem<MoltenRockBucketItem> MOLTEN_ROCK_BUCKET = ITEMS.registerItem("molten_rock_bucket",
+            p -> new MoltenRockBucketItem(SerilisFluids.MOLTEN_ROCK.get(), p), p -> p.craftRemainder(Items.BUCKET).stacksTo(1));
+    /** Crystal mush and hydrothermal deposit block items, in creative-tab order. */
+    public static final List<DeferredItem<BlockItem>> VOLCANIC;
+
+    static {
+        List<DeferredItem<BlockItem>> volcanic = new ArrayList<>();
+        for (MagmaComposition c : MagmaComposition.values()) {
+            volcanic.add(ITEMS.registerSimpleBlockItem("crystal_mush/" + c.id(), SerilisBlocks.CRYSTAL_MUSH.get(c)));
+        }
+        volcanic.add(ITEMS.registerSimpleBlockItem("volcanic/glassy_basalt", SerilisBlocks.GLASSY_BASALT));
+        volcanic.add(ITEMS.registerSimpleBlockItem("volcanic/pillow_basalt", SerilisBlocks.PILLOW_BASALT));
+        volcanic.add(ITEMS.registerSimpleBlockItem("volcanic/hyaloclastite", SerilisBlocks.HYALOCLASTITE));
+        for (Deposit d : Deposit.values()) volcanic.add(ITEMS.registerSimpleBlockItem(d.path(), SerilisBlocks.DEPOSITS.get(d)));
+        VOLCANIC = List.copyOf(volcanic);
+    }
+
+    /** Organism items, in creative-tab order (floating mats are placed on water, like lily pads). */
+    public static final List<DeferredItem<? extends Item>> LIFE = java.util.Arrays.stream(
+            net.github.claraworlddom.serilis.common.world.geology.Organism.values()).<DeferredItem<? extends Item>>map(o -> o.form
+                    == net.github.claraworlddom.serilis.common.world.geology.Organism.Form.FLOATING
+            ? ITEMS.registerItem("life/" + o.id(), p -> new PlaceOnWaterBlockItem(SerilisBlocks.ORGANISMS.get(o).get(), p), p -> p.useBlockDescriptionPrefix())
+            : ITEMS.registerSimpleBlockItem("life/" + o.id(), SerilisBlocks.ORGANISMS.get(o))).toList();
+
+    public static final DeferredItem<BlockItem> DETRITUS = ITEMS.registerSimpleBlockItem("life/detritus", SerilisBlocks.DETRITUS);
+
     // debug tools //
 
     /** Handheld geology probe: cross-sections, rock/soil/plate maps and block information (see {@link GeologyProbeItem}). */
     public static final DeferredItem<Item> GEOLOGY_PROBE = ITEMS.registerItem("geology_probe", GeologyProbeItem::new, p -> p.stacksTo(1));
+    /** Heat probe: a block's exact temperature and net heat flow (see {@link HeatProbeItem}). */
+    public static final DeferredItem<Item> HEAT_PROBE = ITEMS.registerItem("heat_probe", HeatProbeItem::new, p -> p.stacksTo(1));
 
     public static final List<DeferredItem<BlockItem>> DEBUG_BLOCKS = SerilisBlocks.DEBUG_BLOCKS.stream()
             .map(block -> ITEMS.registerSimpleBlockItem(block)).toList();

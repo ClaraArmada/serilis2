@@ -123,6 +123,17 @@ final class TextureGen {
                     ph(0xA89381, 0.65), ph(0xAC7449, 0.2), ph(0x657D68, 0.15));
             case BANDED_IRON -> recipe(Fabric.BEDDED, 1, 11, 2, 0.35, 0.03, 0xAAA29B, 0,
                     ph(0x914F3E, 0.55), ph(0x49494B, 0.45));
+            // blue-green serpentinised groundmass full of rounded fragments (olivine, garnet, mantle xenoliths)
+            case KIMBERLITE -> recipe(Fabric.CLASTIC, 1, 7, 0, 0, 0.35, 0, 0, ph(0x4E6A66, 0.7), ph(0x3C5552, 0.3));
+            // giant crystals: pink feldspar, milky quartz, books of mica, the odd green beryl
+            case PEGMATITE -> recipe(Fabric.CRYSTALLINE, 3.5, 6, 0, 0, 0.04, 0x5FA58A, 0,
+                    ph(0xD9A08E, 0.45), ph(0xE6E2DC, 0.35), ph(0x5A534C, 0.12), ph(0xC7B9A6, 0.08));
+            // garnet (red-brown) and pyroxene (green) with patches of magnetite
+            case SKARN -> recipe(Fabric.CRYSTALLINE, 2, 8, 0, 0, 0.1, 0x2A2A2E, 0.3,
+                    ph(0x8C4A3A, 0.4), ph(0x5D7350, 0.4), ph(0xB0A48C, 0.2));
+            // brassy pyrite and dull grey-black sulfides
+            case MASSIVE_SULFIDE -> recipe(Fabric.CRYSTALLINE, 1.5, 9, 0, 0, 0.2, 0xD8C060, 0,
+                    ph(0x5A564E, 0.6), ph(0x8A7A4A, 0.25), ph(0x3A3836, 0.15));
         };
     }
 

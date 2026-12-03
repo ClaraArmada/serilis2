@@ -1,0 +1,11 @@
+// Explicit opt-in sky check (tools/client/SkySmoke.java): ./gradlew -I tools/sky-smoke.gradle runClient
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    root.sourceSets.main.java.srcDir(root.file('tools/client'))
+    root.neoForge.runs.client {
+        gameDirectory = root.file('build/reports/sky-2026-11-30/client')
+        systemProperty 'serilis.skySmoke', root.file('build/reports/sky-2026-11-30').absolutePath
+        jvmArgument '-Xmx2200m'
+        if (root.hasProperty('skyDebug')) systemProperty 'serilis.skyDebug', 'true'
+    }
+}

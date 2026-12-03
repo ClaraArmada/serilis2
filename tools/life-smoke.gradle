@@ -1,0 +1,10 @@
+// Explicit opt-in life check (tools/client/LifeSmoke.java): ./gradlew -I tools/life-smoke.gradle runClient
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    root.sourceSets.main.java.srcDir(root.file('tools/client'))
+    root.neoForge.runs.client {
+        gameDirectory = root.file('build/reports/life-2026-12-03/client')
+        systemProperty 'serilis.lifeSmoke', root.file('build/reports/life-2026-12-03').absolutePath
+        jvmArgument '-Xmx2200m'
+    }
+}

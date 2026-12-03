@@ -95,6 +95,32 @@ public class LooseBlock extends ColoredFallingBlock {
         if (!displaced.isEmpty()) level.setBlock(to, displaced.createLegacyBlock(), UPDATE_ALL);
     }
 
+    /**
+     * A falling loose block always comes to rest: where several fall into one gap at once (a pillar collapsing), the
+     * one that finds its landing taken settles on top instead of breaking into an item as vanilla's falling blocks do.
+     * (With the drop cancelled, the falling entity hands every landing to {@link #onBrokenAfterFall}.)
+     */
+    @Override
+    protected void falling(FallingBlockEntity entity) {
+        super.falling(entity);
+        entity.disableDrop();
+    }
+
+    @Override
+    public void onBrokenAfterFall(Level level, BlockPos pos, FallingBlockEntity entity) {
+        BlockState state = entity.getBlockState();
+        BlockPos.MutableBlockPos at = pos.mutable();
+        for (int k = 0; k < 16 && at.getY() <= level.getMaxY(); k++, at.move(Direction.UP)) {
+            BlockState there = level.getBlockState(at);
+            if (there.canBeReplaced()) {
+                level.setBlockAndUpdate(at, state);
+                onLand(level, at.immutable(), state, there, entity);
+                return;
+            }
+        }
+        if (level instanceof ServerLevel server) entity.spawnAtLocation(server, this); // nowhere to rest: as before
+    }
+
     @Override
     public void stepOn(Level level, BlockPos pos, BlockState onState, Entity entity) {
         if (!level.isClientSide() && level.getRandom().nextFloat() < STEP_DISTURBANCE) disturb(level, pos);

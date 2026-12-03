@@ -258,11 +258,30 @@ public final class GeoProbe {
                 + ", surface " + materialName(column.surfaceMaterial())));
         lines.add(Atmosphere.line("Layers", strata(column, 96)));
         lines.add(Atmosphere.line("Setting", terrain.terrain().describe(x, z)));
+        lines.add(Atmosphere.line("Built by", stages(terrain.terrain().explain(x, z))));
         Atmosphere.Reading air = Atmosphere.read(level, pos.above());
         if (air != null) {
             lines.add(Atmosphere.line("Climate", String.format(Locale.ROOT, "%.1f °C, humidity %.0f%%", air.temperature(), air.humidity() * 100)));
         }
         lines.forEach(player::sendSystemMessage);
+    }
+
+    /**
+     * The generation stages of a column, compactly: absolute heights as "y", changes signed, stages that changed
+     * less than half a block left out, e.g. "regions y 140, plate boundaries +62, erosion -9, final column y 301".
+     */
+    static String stages(List<TectonicTerrain.Stage> stages) {
+        StringBuilder sb = new StringBuilder();
+        for (TectonicTerrain.Stage stage : stages) {
+            if (!stage.absolute() && Math.abs(stage.value()) < 0.5) continue;
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(stage.name()).append(stage.absolute()
+                    ? String.format(Locale.ROOT, " y %.0f", stage.value()) : String.format(Locale.ROOT, " %+.0f", stage.value()));
+            if (stage.name().equals("hydrology") || stage.name().equals("final column")) {
+                if (!stage.note().isEmpty() && !stage.note().equals("dry")) sb.append(" (").append(stage.note()).append(')');
+            }
+        }
+        return sb.toString();
     }
 
     /** The rock layers from the top of the ground down {@code depth} blocks, as "name (thickness)" runs. */

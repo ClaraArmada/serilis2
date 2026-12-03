@@ -1,5 +1,6 @@
 package net.github.claraworlddom.serilis.common.world.tectonic;
 
+import net.github.claraworlddom.serilis.common.world.geology.MagmaComposition;
 import net.github.claraworlddom.serilis.common.world.geology.RockType;
 import net.github.claraworlddom.serilis.common.world.tectonic.TectonicTerrain.GeoSetting;
 import net.github.claraworlddom.serilis.common.world.tectonic.TectonicTerrain.RegionType;
@@ -252,6 +253,39 @@ public final class Geology {
 
     /** The rock layers of the column at (x, z), whose top solid block is at {@code height}. */
     public Strata column(double x, double z, int height) {
+        Strata rock = rockColumn(x, z, height);
+        double[] pile = terrain.volcanicPile(x, z, height);
+        Strata column = pile[0] >= 1 ? volcanicPile(x, z, height, pile, rock) : rock;
+        return terrain.barren() ? column.barren(ANCIENT_ORDER) : column;
+    }
+
+    /**
+     * A volcano's own rock over the older column (revision 5+): layered lavas and ash of its composition, with thin
+     * interbeds of the neighbouring composition, down to the ground it was built on.
+     */
+    private Strata volcanicPile(double x, double z, int height, double[] pile, Strata below) {
+        MagmaComposition composition = MagmaComposition.values()[(int) pile[1]];
+        RockType main = composition.extrusive;
+        RockType interbed = MagmaComposition.values()[composition.ordinal() == 0 ? 1 : composition.ordinal() - 1].extrusive;
+        int bottom = height - (int) Math.floor(pile[0]) + 1;
+        long province = TerrainNoise.mix((long) Math.floor(x / 512) * 31 + (long) Math.floor(z / 512)) ^ composition.ordinal();
+        Strata.Builder b = new Strata.Builder();
+        double cursor = height + 8;
+        int k = 0;
+        // flows thicken and thin around the cone; bed boundaries follow the ground, not flat planes
+        double wobble = 2.5 * noise.fbm(shape.surfacePoint(x, z), 90, 2, 77);
+        while (cursor > bottom && k < 40) {
+            double thickness = (k % 3 == 2 ? 1.5 : 4.5) + 2.5 * TerrainNoise.unit(TerrainNoise.mix(province + k)) + (k == 0 ? 8 + wobble : 0);
+            cursor -= thickness;
+            b.down(k % 3 == 2 ? interbed : main, (int) Math.floor(Math.max(cursor, bottom)),
+                    Formation.id(province, Formation.Origin.VOLCANIC, 60, k));
+            k++;
+        }
+        b.rest(main);
+        return Strata.splice(b.build(), below, bottom);
+    }
+
+    private Strata rockColumn(double x, double z, int height) {
         double[] f = fields(x, z);
         Setting s = setting(x, z, f);
         Strata own = stack(x, z, f, height, s);
@@ -327,12 +361,18 @@ public final class Geology {
         return own;
     }
 
+    /** Formation order of the old (Precambrian-like) packages, and the unit number of their carbonate platform. */
+    static final int ANCIENT_ORDER = 10, ANCIENT_PLATFORM_UNIT = 210;
+
     private Strata continental(double x, double z, double[] f, int height, Setting s, Province prov, double faultOffset) {
         // fold-and-thrust belts: in ranges the whole sequence is folded at the scale of the ridges, so every unit
         // crops out in belts along the range, with the basement in the cores of the big anticlines
         double fold = f[F_FOLD] * (4 * thick + (60 * s.collision() + 25 * s.wedge()) * vertical);
         double uplift = (s.collision() * 70 + s.arc() * 20 + s.wedge() * 25) * vertical;
-        double top = s.datum() + uplift + fold + faultOffset;
+        // revision 3+: the cover is folded and block-faulted with the structural relief, so a fold ridge is an
+        // anticline that carries its strata (slightly more than the surface, so the highest crests are breached)
+        double structure = 1.1 * terrain.structuralHeight(x, z);
+        double top = s.datum() + uplift + fold + faultOffset + structure;
         Strata.Builder b = new Strata.Builder();
         double cursor = top;
 
@@ -376,6 +416,14 @@ public final class Geology {
             }
         }
         double basementTop = cursor;
+        // revision 7+: an ancient carbonate platform (the dolomite of the old microbial reefs) at the top of the old
+        // package, in the old chemical basins and on some shields; its stromatolites are bodies (MineralBodies)
+        if (terrain.hasSurfaceGeology() && (prov.history().ancientChemicalBasin()
+                || prov.shield() && TerrainNoise.unit(TerrainNoise.mix(s.province().key() ^ 0x5354524FL)) < 0.45)) {
+            double platform = (10 + 8 * TerrainNoise.unit(TerrainNoise.mix(s.province().key() ^ 0x504C4154L))) * thick
+                    * Math.clamp(0.7 + f[F_SEDIMENT], 0.4, 1.2);
+            cursor = unit(b, DOLOMITE, platform, cursor, top, s, Formation.Origin.SEDIMENTARY, ANCIENT_ORDER, ANCIENT_PLATFORM_UNIT);
+        }
         // An older chemical sedimentary package below the younger cover. Shields expose it; they do not create it.
         if (prov.history().ancientChemicalBasin()) {
             double facies = Math.clamp(0.6 + f[F_SEDIMENT], 0, 1);
@@ -462,7 +510,7 @@ public final class Geology {
      * Only a handful of finite intervals are retained per column, however deep the playable world is. */
     private void basement(Strata.Builder b, double[] f, Province prov, double top, boolean oceanic, long province) {
         double phase = prov.history().basementPhase();
-        if (terrain.generationRevision() >= 2) {
+        if (terrain.deepBasement()) {
             // A deeper crustal domain, not more shallow sediment repeated downwards. Its folded contact follows the
             // same structural fields as the basement bodies; old generator revisions retain their original sequence.
             double contact = top - (650 + 160 * f[F_DEEP] + 80 * f[F_FOLD]) * thick;

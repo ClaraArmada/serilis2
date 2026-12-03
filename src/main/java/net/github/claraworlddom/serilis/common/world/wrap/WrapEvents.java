@@ -31,7 +31,18 @@ public final class WrapEvents {
             if (SerilisConfig.shareTerrainWithClients() && level.getChunkSource().getGenerator() instanceof SLChunkGenerator generator) {
                 RandomState random = level.getChunkSource().randomState();
                 PacketDistributor.sendToPlayer(player, new TerrainParamsPayload(level.dimension().identifier(), SLChunkGenerator.terrainSeed(random),
-                        generator.getSeaLevel(), generator.shape(), generator.verticalScale(), generator.erosionStrength(), generator.generationRevision()));
+                        generator.getSeaLevel(), generator.shape(), generator.verticalScale(), generator.erosionStrength(), generator.generationRevision(),
+                        generator.period()));
+            }
+            if (SerilisConfig.SPEC.isLoaded() && SerilisConfig.SKY_REALISTIC.getAsBoolean() && level.getChunkSource().getGenerator() instanceof SLChunkGenerator generator) {
+                // (a seed of its own for the sky, from the world's: the world's isn't revealed)
+                long skySeed = level.getSeed() ^ 0x534B59L;
+                skySeed = (skySeed ^ (skySeed >>> 33)) * 0xFF51AFD7ED558CCDL;
+                skySeed = (skySeed ^ (skySeed >>> 33)) * 0xC4CEB9FE1A85EC53L;
+                skySeed ^= skySeed >>> 33;
+                PacketDistributor.sendToPlayer(player, new net.github.claraworlddom.serilis.common.network.SkyParamsPayload(level.dimension().identifier(),
+                        generator.shape(), skySeed, SerilisConfig.SKY_YEAR_DAYS.getAsDouble(), SerilisConfig.SKY_EPOCH_YEARS.getAsDouble(),
+                        SerilisConfig.SKY_AXIAL_TILT.getAsDouble(), SerilisConfig.SKY_BODY_SCALE.getAsDouble(), SerilisConfig.SKY_LOCAL_TIME.getAsBoolean()));
             }
         }
     }

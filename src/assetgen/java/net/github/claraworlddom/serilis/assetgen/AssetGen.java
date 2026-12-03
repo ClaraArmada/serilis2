@@ -1,5 +1,7 @@
 package net.github.claraworlddom.serilis.assetgen;
 
+import net.github.claraworlddom.serilis.common.world.geology.Deposit;
+import net.github.claraworlddom.serilis.common.world.geology.MagmaComposition;
 import net.github.claraworlddom.serilis.common.world.geology.RockType;
 import net.github.claraworlddom.serilis.common.world.geology.SandType;
 import net.github.claraworlddom.serilis.common.world.geology.SoilType;
@@ -42,6 +44,10 @@ public final class AssetGen {
     private final Set<String> motion = new TreeSet<>(), baseStone = new TreeSet<>(), dirt = new TreeSet<>(), sandTag = new TreeSet<>();
     // item tags: any rock's cobblestone makes stone tools, furnaces and the like
     private final Set<String> stoneToolMaterials = new TreeSet<>(), stoneCraftingMaterials = new TreeSet<>();
+    /** serilis:hydrothermal_permeable: what steam and hot water from a vent can climb through (loose, porous ground). */
+    private final Set<String> permeable = new TreeSet<>(java.util.List.of("#minecraft:dirt", "#minecraft:sand", "minecraft:gravel",
+            "minecraft:cobblestone", "minecraft:mossy_cobblestone", "minecraft:coarse_dirt", "minecraft:rooted_dirt", "minecraft:mud",
+            "minecraft:soul_sand", "minecraft:soul_soil", "minecraft:suspicious_gravel", "minecraft:suspicious_sand"));
     /** Cobblestones drawn as vanilla's cobblestone tinted with the rock's colour: block id -> RGB. */
     private final Map<String, Integer> cobbleTints = new TreeMap<>();
     /**
@@ -86,6 +92,9 @@ public final class AssetGen {
         testStructure();
         grasses();
         for (Wood wood : WOODS) wood(wood);
+        volcanic();
+        life();
+        detritus();
         writeLang();
         writePreviewColours();
         writeTag("data/minecraft/tags/block/mineable/pickaxe.json", pickaxe);
@@ -95,6 +104,7 @@ public final class AssetGen {
         writeTag("data/minecraft/tags/block/base_stone_overworld.json", baseStone);
         writeTag("data/minecraft/tags/block/dirt.json", dirt);
         writeTag("data/minecraft/tags/block/sand.json", sandTag);
+        writeTag("data/" + MOD + "/tags/block/hydrothermal_permeable.json", permeable);
         writeTag("data/minecraft/tags/item/stone_tool_materials.json", stoneToolMaterials);
         writeTag("data/minecraft/tags/item/stone_crafting_materials.json", stoneCraftingMaterials);
         writeCobbleTints();
@@ -153,12 +163,20 @@ public final class AssetGen {
         blockItem(stone);
         // stone breaks into its cobblestone, unless mined with silk touch
         String cobble = dir + id + "_cobblestone";
+        permeable.add(MOD + ":" + gravel);
+        permeable.add(MOD + ":" + cobble);
         String miningDrop = rock.miningProduct() != null ? rock.miningProduct() : MOD + ":" + cobble;
         write("data/" + MOD + "/loot_table/blocks/" + stone + ".json",
                 "{\"type\":\"minecraft:block\",\"pools\":[{\"entries\":[{\"type\":\"minecraft:alternatives\",\"children\":["
                         + "{\"type\":\"minecraft:item\",\"condition\":\"minecraft:tool/can_silk_touch\",\"name\":\"" + MOD + ":" + stone + "\"},"
                         + "{\"type\":\"minecraft:item\",\"condition\":{\"type\":\"minecraft:survives_explosion\"},\"name\":\"" + miningDrop + "\"}]}],"
-                        + "\"rolls\":1}],\"random_sequence\":\"" + MOD + ":blocks/" + stone + "\"}");
+                        + "\"rolls\":1}"
+                        // gem-bearing rocks: now and then a gem as well (not with silk touch)
+                        + (rock.bonusProduct() == null ? "" : ",{\"entries\":[{\"type\":\"minecraft:alternatives\",\"children\":["
+                        + "{\"type\":\"minecraft:empty\",\"condition\":\"minecraft:tool/can_silk_touch\"},"
+                        + "{\"type\":\"minecraft:item\",\"name\":\"" + rock.bonusProduct() + "\",\"conditions\":[{\"condition\":\"minecraft:random_chance\",\"chance\":"
+                        + (rock == RockType.KIMBERLITE ? "0.02" : "0.04") + "}]}]}],\"rolls\":1}")
+                        + "],\"random_sequence\":\"" + MOD + ":blocks/" + stone + "\"}");
         cobblestone(rock, cobble, stone);
         lang.put("block." + MOD + "." + stone.replace('/', '.'), title(id));
         pickaxe.add(MOD + ":" + stone);
@@ -305,6 +323,287 @@ public final class AssetGen {
 
     // ---------------------------------------------------------------- debug blocks and tools
 
+    // ---------------------------------------------------------------- volcanic
+
+    /**
+     * Molten rock (animated grey textures tinted by composition and heat in the world, a particle-only block model, a
+     * bucket tinted by its contents), crystal mush, and hydrothermal deposits.
+     */
+    private void volcanic() throws IOException {
+        // molten rock: one fluid for every composition, its grey textures tinted in the world by composition and heat
+        String base = "molten_rock", still = "block/" + base + "_still", flow = "block/" + base + "_flow";
+        if (!handMade(texturePath(still))) {
+            writeImage(texturePath(still), VolcanicArt.moltenStill());
+            write(texturePath(still) + ".mcmeta", "{\"animation\":{\"frametime\":3}}");
+        }
+        if (!handMade(texturePath(flow))) {
+            writeImage(texturePath(flow), VolcanicArt.moltenFlow());
+            write(texturePath(flow) + ".mcmeta", "{\"animation\":{\"frametime\":2}}");
+        }
+        model("block/" + base, "{\"textures\":{\"particle\":\"" + ref(still) + "\"}}");
+        write(blockstate(base), "{\"variants\":{\"\":{\"model\":\"" + ref("block/" + base) + "\"}}}");
+        lang.put("block." + MOD + "." + base, "Molten Rock");
+        lang.put("fluid_type." + MOD + "." + base, "Molten Rock");
+        // bucket: vanilla's empty bucket with the melt in its mouth, tinted by the melt it holds (serilis:molten_rock)
+        String bucket = base + "_bucket", fluidLayer = "item/" + base + "_bucket_fluid";
+        if (!handMade(texturePath(fluidLayer))) writeImage(texturePath(fluidLayer), VolcanicArt.bucketFluid());
+        model("item/" + bucket, "{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"minecraft:item/bucket\",\"layer1\":\""
+                + ref(fluidLayer) + "\"}}");
+        write("assets/" + MOD + "/items/" + bucket + ".json", "{\"model\":{\"type\":\"minecraft:model\",\"model\":\"" + ref("item/" + bucket)
+                + "\",\"tints\":[{\"type\":\"minecraft:constant\",\"value\":16777215},{\"type\":\"" + MOD + ":molten_rock\"}]}}");
+        lang.put("item." + MOD + "." + bucket, "Bucket of Molten Rock");
+        lang.put("item." + MOD + "." + bucket + ".composed", "Bucket of %s Molten Rock");
+        lang.put("item." + MOD + "." + bucket + ".temperature", "%s \u00b0C");
+        for (MagmaComposition c : MagmaComposition.values()) {
+            lang.put("composition." + MOD + "." + c.id(), title(c.id()));
+
+            // crystal mush: breaks into its intrusive rock's gravel unless mined with silk touch
+            String mush = "crystal_mush/" + c.id();
+            texture("block/" + mush, VolcanicArt.mush(c));
+            model("block/" + mush, cubeAll(mush));
+            write(blockstate(mush), "{\"variants\":{\"\":{\"model\":\"" + ref("block/" + mush) + "\"}}}");
+            blockItem(mush);
+            String rubble = MOD + ":" + c.intrusive.id() + "/" + c.intrusive.id() + "_gravel";
+            write("data/" + MOD + "/loot_table/blocks/" + mush + ".json",
+                    "{\"type\":\"minecraft:block\",\"pools\":[{\"entries\":[{\"type\":\"minecraft:alternatives\",\"children\":["
+                            + "{\"type\":\"minecraft:item\",\"condition\":\"minecraft:tool/can_silk_touch\",\"name\":\"" + MOD + ":" + mush + "\"},"
+                            + "{\"type\":\"minecraft:item\",\"condition\":{\"type\":\"minecraft:survives_explosion\"},\"name\":\"" + rubble + "\"}]}],"
+                            + "\"rolls\":1}],\"random_sequence\":\"" + MOD + ":blocks/" + mush + "\"}");
+            lang.put("block." + MOD + "." + mush.replace('/', '.'), title(c.id()) + " Crystal Mush");
+            pickaxe.add(MOD + ":" + mush);
+            motion.add(MOD + ":" + mush);
+        }
+        // volcanic glass and pillow lava: what quenched melt becomes (see HeatSolver.Product)
+        String[][] glasses = {{"volcanic/glassy_basalt", "Glassy Basalt"}, {"volcanic/pillow_basalt", "Pillow Basalt"}, {"volcanic/hyaloclastite", "Hyaloclastite"}};
+        for (String[] g : glasses) {
+            String block = g[0];
+            texture("block/" + block, block.endsWith("glassy_basalt") ? VolcanicArt.glassyBasalt()
+                    : block.endsWith("hyaloclastite") ? VolcanicArt.hyaloclastite() : VolcanicArt.pillowBasalt());
+            model("block/" + block, cubeAll(block));
+            write(blockstate(block), "{\"variants\":{\"\":{\"model\":\"" + ref("block/" + block) + "\"}}}");
+            blockItem(block);
+            selfDrop(block);
+            lang.put("block." + MOD + "." + block.replace('/', '.'), g[1]);
+            (block.endsWith("hyaloclastite") ? shovel : pickaxe).add(MOD + ":" + block); // (loose, like gravel)
+        }
+        for (Deposit d : Deposit.values()) {
+            String block = d.path();
+            texture("block/" + block, VolcanicArt.deposit(d));
+            if (d == Deposit.POLYMETALLIC_NODULE) {
+                // a lumpy rock shape: limestone's loose-rock models and blockstate with the nodule texture
+                for (String model : LOOSE_ROCK_MODELS) {
+                    String source = read("assets/" + MOD + "/models/block/limestone/limestone_" + model + ".json");
+                    model("block/" + block + "_" + model, source.replace("\"" + MOD + ":block/limestone\"", "\"" + ref("block/" + block) + "\""));
+                }
+                write(blockstate(block), read("assets/" + MOD + "/blockstates/limestone/limestone_rock.json")
+                        .replace(MOD + ":block/limestone/limestone_", MOD + ":block/" + block + "_"));
+                String sprite = "item/" + block;
+                BufferedImage template = ImageIO.read(existing.resolve("assets/" + MOD + "/textures/item/rock/limestone/limestone_rock.png").toFile());
+                writeImage(texturePath(sprite), TextureGen.rockItem(template, VolcanicArt.deposit(d)));
+                model("item/" + block, "{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"" + ref(sprite) + "\"}}");
+                write("assets/" + MOD + "/items/" + block + ".json", itemDefinition("item/" + block));
+            } else if (d == Deposit.STROMATOLITE) {
+                stromatolite(block);
+            } else {
+                model("block/" + block, cubeAll(block));
+                write(blockstate(block), "{\"variants\":{\"\":{\"model\":\"" + ref("block/" + block) + "\"}}}");
+                blockItem(block);
+            }
+            selfDrop(block);
+            // porous spring deposits let water and steam through
+            if (d == Deposit.SINTER || d == Deposit.TRAVERTINE) permeable.add(MOD + ":" + block);
+            lang.put("block." + MOD + "." + block.replace('/', '.'), d.title);
+            (d == Deposit.OCHRE_MAT || d == Deposit.ALGAL_MAT || d == Deposit.ALTERED_CLAY ? shovel : pickaxe).add(MOD + ":" + block);
+            motion.add(MOD + ":" + block);
+        }
+    }
+
+    /**
+     * Organisms: procedural cut-out textures; fronds as crossed planes, sponges as a small box, moss and crusts as a
+     * carpet, floating mats as a thin sheet on the water.
+     */
+    private void life() throws IOException {
+        for (net.github.claraworlddom.serilis.common.world.geology.Organism o : net.github.claraworlddom.serilis.common.world.geology.Organism.values()) {
+            String block = "life/" + o.id(), tex = "block/" + block;
+            if (!handMade(texturePath(tex))) {
+                int[] px = LifeArt.texture(o);
+                BufferedImage img = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+                for (int i = 0; i < 256; i++) img.setRGB(i % 16, i / 16, px[i]);
+                writeImage(texturePath(tex), img);
+            }
+            String t = ref(tex);
+            switch (o.form) {
+                case FROND -> model("block/" + block, "{\"parent\":\"minecraft:block/cross\",\"render_type\":\"minecraft:cutout\",\"textures\":{\"cross\":\"" + t + "\"}}");
+                case SPONGE -> model("block/" + block, "{\"parent\":\"minecraft:block/block\",\"textures\":{\"particle\":\"" + t + "\",\"all\":\"" + t + "\"},"
+                        + "\"elements\":[{\"from\":[3,0,3],\"to\":[13,12,13],\"faces\":{"
+                        + "\"down\":{\"texture\":\"#all\",\"cullface\":\"down\"},\"up\":{\"texture\":\"#all\"},\"north\":{\"texture\":\"#all\"},"
+                        + "\"south\":{\"texture\":\"#all\"},\"west\":{\"texture\":\"#all\"},\"east\":{\"texture\":\"#all\"}}}]}");
+                case CARPET -> {
+                    model("block/" + block, "{\"parent\":\"minecraft:block/carpet\",\"textures\":{\"wool\":\"" + t + "\"}}");
+                    // on a wall (north; turned for the others): a thin sheet against the face
+                    model("block/" + block + "_wall", "{\"parent\":\"minecraft:block/block\",\"textures\":{\"particle\":\"" + t + "\",\"mat\":\"" + t + "\"},"
+                            + "\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,1],\"faces\":{\"north\":{\"texture\":\"#mat\",\"cullface\":\"north\"},"
+                            + "\"south\":{\"texture\":\"#mat\"},\"east\":{\"texture\":\"#mat\"},\"west\":{\"texture\":\"#mat\"},"
+                            + "\"up\":{\"texture\":\"#mat\"},\"down\":{\"texture\":\"#mat\"}}}]}");
+                }
+                case FLOATING -> model("block/" + block, "{\"parent\":\"minecraft:block/block\",\"render_type\":\"minecraft:cutout\",\"textures\":{\"particle\":\"" + t
+                        + "\",\"mat\":\"" + t + "\"},\"elements\":[{\"from\":[0,0.25,0],\"to\":[16,0.25,16],\"faces\":{"
+                        + "\"up\":{\"texture\":\"#mat\"},\"down\":{\"texture\":\"#mat\"}}}]}");
+            }
+            String m = ref("block/" + block);
+            if (o.form == net.github.claraworlddom.serilis.common.world.geology.Organism.Form.CARPET) {
+                // a mat on the floor (down) and on any of the four walls, like glow lichen
+                String w = ref("block/" + block + "_wall");
+                write(blockstate(block), "{\"multipart\":["
+                        + "{\"when\":{\"down\":\"true\"},\"apply\":[{\"model\":\"" + m + "\"},{\"model\":\"" + m + "\",\"y\":90},{\"model\":\"" + m + "\",\"y\":180},{\"model\":\"" + m + "\",\"y\":270}]},"
+                        + "{\"when\":{\"north\":\"true\"},\"apply\":{\"model\":\"" + w + "\"}},"
+                        + "{\"when\":{\"east\":\"true\"},\"apply\":{\"model\":\"" + w + "\",\"y\":90}},"
+                        + "{\"when\":{\"south\":\"true\"},\"apply\":{\"model\":\"" + w + "\",\"y\":180}},"
+                        + "{\"when\":{\"west\":\"true\"},\"apply\":{\"model\":\"" + w + "\",\"y\":270}}]}");
+            } else write(blockstate(block), o.form == net.github.claraworlddom.serilis.common.world.geology.Organism.Form.FLOATING
+                    ? "{\"variants\":{\"\":[{\"model\":\"" + m + "\"},{\"model\":\"" + m + "\",\"y\":90},{\"model\":\"" + m + "\",\"y\":180},{\"model\":\"" + m + "\",\"y\":270}]}}"
+                    : "{\"variants\":{\"\":{\"model\":\"" + m + "\"}}}");
+            if (o.form == net.github.claraworlddom.serilis.common.world.geology.Organism.Form.FROND
+                    || o.form == net.github.claraworlddom.serilis.common.world.geology.Organism.Form.FLOATING) {
+                model("item/" + block, "{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"" + t + "\"}}");
+                write("assets/" + MOD + "/items/" + block + ".json", itemDefinition("item/" + block));
+            } else {
+                blockItem(block);
+            }
+            selfDrop(block);
+            lang.put("block." + MOD + "." + block.replace('/', '.'), o.title);
+        }
+    }
+
+    /**
+     * Living stromatolites (see {@code StromatoliteBlock} and {@code StromatoliteForm}): a model per growth form and
+     * connection (head or shaft, with or without a base; a side piece turned for each neighbour), the living mat on
+     * the tops of heads and laminated carbonate on the sides; a multipart blockstate picks them. The full block
+     * ("massive": old saves) has the mat on top too.
+     */
+    private void stromatolite(String block) throws IOException {
+        String side = "block/" + block + "_side", top = "block/" + block + "_top";
+        texture(side, LifeArt.stromatoliteSide());
+        texture(top, LifeArt.stromatoliteTop());
+        model("block/" + block, "{\"parent\":\"minecraft:block/cube_bottom_top\",\"textures\":{\"top\":\"" + ref(top) + "\",\"side\":\""
+                + ref(side) + "\",\"bottom\":\"" + ref(side) + "\"}}");
+        StringBuilder parts = new StringBuilder("{\"multipart\":[{\"when\":{\"form\":\"massive\"},\"apply\":{\"model\":\"" + ref("block/" + block) + "\"}}");
+        String[] dirs = {"north", "east", "south", "west"};
+        for (net.github.claraworlddom.serilis.common.world.geology.StromatoliteForm f : net.github.claraworlddom.serilis.common.world.geology.StromatoliteForm.SHAPED) {
+            for (int up = 0; up < 2; up++) for (int down = 0; down < 2; down++) {
+                String name = "block/" + block + "_" + f.id() + (up == 1 ? "_shaft" : "_head") + (down == 1 ? "" : "_base");
+                model(name, boxesModel(f.core(up == 1, down == 1), up == 0, up == 0 ? matSidesFrom(f, f.core(false, down == 1)) : Double.NaN, side, top));
+                parts.append(",{\"when\":{\"form\":\"").append(f.id()).append("\",\"up\":\"").append(up == 1).append("\",\"down\":\"").append(down == 1)
+                        .append("\"},\"apply\":");
+                if (up == 1) parts.append("{\"model\":\"").append(ref(name)).append("\"}}");
+                else {
+                    // heads: a few shapes, picked by position so neighbouring heads differ (StromatoliteForm.VARIANTS)
+                    parts.append("[{\"model\":\"").append(ref(name)).append("\"}");
+                    for (int v = 1; v < net.github.claraworlddom.serilis.common.world.geology.StromatoliteForm.VARIANTS; v++) {
+                        double[][] head = f.core(false, down == 1, v);
+                        model(name + "_v" + v, boxesModel(head, true, matSidesFrom(f, head), side, top));
+                        parts.append(",{\"model\":\"").append(ref(name + "_v" + v)).append("\"}");
+                    }
+                    parts.append("]}");
+                }
+            }
+            for (int up = 0; up < 2; up++) {
+                double[][] boxes = f.side(up == 1);
+                if (boxes.length == 0) continue;
+                String name = "block/" + block + "_" + f.id() + "_side" + (up == 1 ? "_under" : "");
+                // (the saddles between merged domes carry the living mat on top)
+                model(name, boxesModel(boxes, f == net.github.claraworlddom.serilis.common.world.geology.StromatoliteForm.DOMAL, side, top));
+                for (int q = 0; q < 4; q++) {
+                    parts.append(",{\"when\":{\"form\":\"").append(f.id()).append("\",\"up\":\"").append(up == 1).append("\",\"").append(dirs[q])
+                            .append("\":\"true\"},\"apply\":{\"model\":\"").append(ref(name)).append("\"").append(q > 0 ? ",\"y\":" + q * 90 : "").append("}}");
+                }
+            }
+        }
+        write(blockstate(block), parts.append("]}").toString());
+        // the item: a dome on its base
+        write("assets/" + MOD + "/items/" + block + ".json", itemDefinition("block/" + block + "_domal_head_base"));
+    }
+
+    /** A block model of boxes (pixels): laminated sides, and the mat on top faces when {@code matTop}; faces on the block's edge cull. */
+    private static String boxesModel(double[][] boxes, boolean matTop, String side, String top) {
+        return boxesModel(boxes, matTop, Double.NaN, side, top);
+    }
+
+    /**
+     * As above, and the mat on the sides too of thin layers (at most 2.5 pixels) from {@code matSidesFrom} up: a
+     * rounded head's living cap is mat all over, not striped with laminae at every step.
+     */
+    private static String boxesModel(double[][] boxes, boolean matTop, double matSidesFrom, String side, String top) {
+        StringBuilder sb = new StringBuilder("{\"parent\":\"minecraft:block/block\",\"textures\":{\"particle\":\"" + ref(side)
+                + "\",\"side\":\"" + ref(side) + "\",\"top\":\"" + ref(top) + "\"},\"elements\":[");
+        String[] faces = {"down", "up", "north", "south", "west", "east"};
+        for (int k = 0; k < boxes.length; k++) {
+            double[] b = boxes[k];
+            sb.append(k > 0 ? "," : "").append("{\"from\":[").append(num(b[0])).append(",").append(num(b[1])).append(",").append(num(b[2]))
+                    .append("],\"to\":[").append(num(b[3])).append(",").append(num(b[4])).append(",").append(num(b[5])).append("],\"faces\":{");
+            boolean[] edge = {b[1] == 0, b[4] == 16, b[2] == 0, b[5] == 16, b[0] == 0, b[3] == 16};
+            for (int f = 0; f < 6; f++) {
+                boolean mat = f == 1 && matTop || f >= 2 && b[1] >= matSidesFrom && b[4] - b[1] <= 2.5;
+                sb.append(f > 0 ? "," : "").append("\"").append(faces[f]).append("\":{\"texture\":\"#").append(mat ? "top" : "side").append("\"");
+                if (edge[f]) sb.append(",\"cullface\":\"").append(faces[f]).append("\"");
+                sb.append("}");
+            }
+            sb.append("}}");
+        }
+        return sb.append("]}").toString();
+    }
+
+    /** Where a head's mat-covered cap begins: its top 5 pixels (a cone's top 9: its mat covers its steep flanks). */
+    private static double matSidesFrom(net.github.claraworlddom.serilis.common.world.geology.StromatoliteForm f, double[][] head) {
+        return net.github.claraworlddom.serilis.common.world.geology.StromatoliteForm.top(head)
+                - (f == net.github.claraworlddom.serilis.common.world.geology.StromatoliteForm.CONICAL ? 9 : 5);
+    }
+
+    private static String num(double v) {
+        return v == Math.rint(v) ? Integer.toString((int) v) : Double.toString(v);
+    }
+
+    /** Detritus: settled dead organisms, in snow-like layers (1-8) that pile up into a full block. */
+    private void detritus() throws IOException {
+        String block = "life/detritus", tex = "block/" + block;
+        long seed = 0x44455452L;
+        int[] px = new int[256];
+        for (int k = 0; k < 256; k++) {
+            double n = TextureGen.fbm(seed, (k % 16) / 16.0 * 16, (k / 16) / 16.0 * 16, 3, 3, 1), fine = TextureGen.unit(seed, k % 16, k / 16, 2);
+            px[k] = VolcanicArt.blend(0x4a3a28, 0x7a6248, n * 0.7 + 0.3 * fine);
+            if (fine > 0.94) px[k] = 0x9a8a70; // pale fragments
+        }
+        texture(tex, px);
+        // mouldy: pale hyphae threads and fuzzy white-green tufts over the same rot
+        int[] mould = px.clone();
+        long mseed = 0x4d4f554cL;
+        for (int k = 0; k < 256; k++) {
+            int u = k % 16, v = k / 16;
+            double threads = Math.abs(TextureGen.fbm(mseed, u, v, 2, 2, 1) - 0.5), tuft = TextureGen.unit(mseed, u, v, 3);
+            if (threads < 0.06) mould[k] = VolcanicArt.blend(mould[k], 0xd8d4c4, 0.75);
+            if (tuft > 0.86) mould[k] = tuft > 0.95 ? 0xecebe0 : 0xb8c4a0;
+        }
+        texture(tex + "_mouldy", mould);
+        StringBuilder variants = new StringBuilder("{\"variants\":{");
+        for (int mouldy = 0; mouldy < 2; mouldy++) {
+            String name = mouldy == 1 ? block + "_mouldy" : block, texture = "block/" + name;
+            for (int layers = 1; layers <= 8; layers++) {
+                String model = "block/" + name + "_height" + layers * 2;
+                model(model, layers == 8 ? cubeAll(name)
+                        : "{\"parent\":\"minecraft:block/snow_height" + layers * 2 + "\",\"textures\":{\"texture\":\"" + ref(texture) + "\",\"particle\":\"" + ref(texture) + "\"}}");
+                variants.append(variants.length() > 13 ? "," : "").append("\"layers=").append(layers).append(",mouldy=").append(mouldy == 1)
+                        .append("\":{\"model\":\"").append(ref(model)).append("\"}");
+            }
+        }
+        write(blockstate(block), variants.append("}}").toString());
+        model("item/" + block, "{\"parent\":\"" + ref("block/" + block + "_height2") + "\"}");
+        write("assets/" + MOD + "/items/" + block + ".json", itemDefinition("item/" + block));
+        selfDrop(block);
+        lang.put("block." + MOD + ".life.detritus", "Organic Detritus");
+        lang.put("block." + MOD + ".life.detritus_mouldy", "Mouldy Detritus");
+        shovel.add(MOD + ":" + block);
+    }
+
     /** Debug blocks: a framed panel with a letter; the geology probe's item sprite. */
     private void debugAssets() throws IOException {
         String[][] blocks = {
@@ -313,6 +612,7 @@ public final class AssetGen {
                 {"wind_debug", "Wind Probe", "W", "7CC4D8"},
                 {"gravity_debug", "Gravity Debug Block", "G", "8C6CC8"},
                 {"chemical_debug", "Chemical Debug Block", "C", "6CC060"},
+                {"observation_station", "Observation Station", "O", "3CA8A8"},
         };
         for (String[] b : blocks) {
             String block = b[0];
@@ -327,10 +627,42 @@ public final class AssetGen {
             pickaxe.add(MOD + ":" + block);
             motion.add(MOD + ":" + block);
         }
+        // the temperature test: heater and cooler panels, and a conductor with one model per colour step
+        String[][] heat = {{"heater_debug", "Heater (Temperature Test)", "H", "D0503C"}, {"cooler_debug", "Cooler (Temperature Test)", "C", "4A68C8"},
+                {"heat_insulator_debug", "Heat Insulator (Temperature Test)", "I", "C8C0A8"},
+                {"heat_conductor_debug", "Heat Conductor (Temperature Test)", "", ""}};
+        for (String[] b : heat) {
+            String block = b[0];
+            StringBuilder variants = new StringBuilder("{\"variants\":{");
+            if (!b[2].isEmpty()) {
+                writeImage(texturePath("block/debug/" + block), DebugArt.panel(b[2].charAt(0), Integer.parseInt(b[3], 16)));
+                model("block/" + block, "{\"parent\":\"minecraft:block/cube_all\",\"textures\":{\"all\":\"" + ref("block/debug/" + block) + "\"}}");
+            }
+            for (int step = 0; step < 16; step++) {
+                String model = "block/" + block;
+                if (b[2].isEmpty()) {
+                    model = "block/" + block + "_" + step;
+                    writeImage(texturePath("block/debug/" + block + "_" + step), DebugArt.conductor(step));
+                    model(model, "{\"parent\":\"minecraft:block/cube_all\",\"textures\":{\"all\":\"" + ref("block/debug/" + block + "_" + step) + "\"}}");
+                }
+                variants.append(step == 0 ? "" : ",").append("\"step=").append(step).append("\":{\"model\":\"").append(ref(model)).append("\"}");
+            }
+            write(blockstate(block), variants.append("}}").toString());
+            model("item/" + block, "{\"parent\":\"" + ref(b[2].isEmpty() ? "block/" + block + "_7" : "block/" + block) + "\"}");
+            write("assets/" + MOD + "/items/" + block + ".json", itemDefinition("item/" + block));
+            selfDrop(block);
+            lang.putIfAbsent("block." + MOD + "." + block, b[1]);
+            pickaxe.add(MOD + ":" + block);
+        }
         String probe = "geology_probe";
         if (!handMade(texturePath("item/" + probe))) writeImage(texturePath("item/" + probe), DebugArt.geologyProbe());
         model("item/" + probe, "{\"parent\":\"minecraft:item/handheld\",\"textures\":{\"layer0\":\"" + ref("item/" + probe) + "\"}}");
         write("assets/" + MOD + "/items/" + probe + ".json", itemDefinition("item/" + probe));
+        String heatProbe = "heat_probe";
+        if (!handMade(texturePath("item/" + heatProbe))) writeImage(texturePath("item/" + heatProbe), DebugArt.heatProbe());
+        model("item/" + heatProbe, "{\"parent\":\"minecraft:item/handheld\",\"textures\":{\"layer0\":\"" + ref("item/" + heatProbe) + "\"}}");
+        write("assets/" + MOD + "/items/" + heatProbe + ".json", itemDefinition("item/" + heatProbe));
+        lang.putIfAbsent("item." + MOD + "." + heatProbe, "Heat Probe");
     }
 
     // ---------------------------------------------------------------- plants
@@ -471,6 +803,8 @@ public final class AssetGen {
         }
         for (SoilType soil : SoilType.values()) blocks.add("soil/" + soil.id());
         for (SandType sand : SandType.values()) blocks.add("soil/" + sand.id());
+        for (MagmaComposition c : MagmaComposition.values()) blocks.add("crystal_mush/" + c.id());
+        for (Deposit d : Deposit.values()) blocks.add(d.path());
         StringBuilder sb = new StringBuilder("{\n");
         boolean first = true;
         for (String block : blocks) {

@@ -64,8 +64,9 @@ public final class SerilisClientConfig {
             .comment("Show the whole map at coarse resolution first, then refine to the selected resolution, reusing samples.")
             .define("preview.progressive", true);
     public static final ModConfigSpec.IntValue PREVIEW_THREADS = BUILDER
-            .comment("Background workers for the world-creation map. Does not change generation quality.")
-            .defineInRange("preview.threads", 2, 1, 4);
+            .comment("Background workers for the world-creation map (0 = automatic: half the processor's threads, 2 to 6).",
+                    "Does not change generation quality.")
+            .defineInRange("preview.threads", 0, 0, 16);
     public static final ModConfigSpec.IntValue PREVIEW_PAINT_MILLIS = BUILDER
             .comment("Time budget per tick for painting completed preview rows; includes at least one row to make progress.")
             .defineInRange("preview.paintMillis", 4, 1, 16);
@@ -107,7 +108,84 @@ public final class SerilisClientConfig {
                     "holes where the two approximations have different silhouettes and overlapping water sheets.")
             .define("lod.ditherTransitions", false);
 
+    public static final ModConfigSpec.BooleanValue MAP_DISK_CACHE = BUILDER
+            .comment("Keep rendered debug map tiles on disk (<game folder>/serilis/mapcache), so a world's map comes back",
+                    "instantly. Tiles are kept per terrain (seed and generator settings), so they never show an outdated map.")
+            .define("map.diskCache", true);
+    public static final ModConfigSpec.IntValue MAP_DISK_CACHE_MIB = BUILDER
+            .comment("Most disk space the debug map's tile cache may use, in MiB (all worlds together); the least",
+                    "recently used tiles are deleted first. A tile takes about 10 KiB.")
+            .defineInRange("map.diskCacheMiB", 256, 8, 16384);
+    public static final ModConfigSpec.IntValue MAP_THREADS = BUILDER
+            .comment("Threads rendering debug map tiles (0 = automatic: half the processor's threads, 2 to 6).")
+            .defineInRange("map.threads", 0, 0, 16);
+
+    public static final ModConfigSpec.BooleanValue ORGANISM_SOUNDS = BUILDER
+            .comment("Sounds from the organisms themselves: cilia, strokes, feeding, crawling, bubbles, plops. Their loudness",
+                    "also follows the Friendly Creatures volume.")
+            .define("organismSounds.enabled", true);
+    public static final ModConfigSpec.DoubleValue ORGANISM_SOUNDS_VOLUME = BUILDER
+            .comment("Organism sounds' volume (1 = the subtle default; 2 = twice as loud).")
+            .defineInRange("organismSounds.volume", 1.0, 0.0, 2.0);
+    public static final ModConfigSpec.IntValue ORGANISM_SOUNDS_LISTENED = BUILDER
+            .comment("How many of the nearest organisms are listened to (the rest are silent).")
+            .defineInRange("organismSounds.nearest", 24, 1, 64);
+    public static final ModConfigSpec.IntValue ORGANISM_SOUNDS_PLAYING = BUILDER
+            .comment("Most organism sounds playing at once.")
+            .defineInRange("organismSounds.maxPlaying", 8, 1, 32);
+
+    // planetary weather's clouds: see client/weather/SerilisClouds
+    public static final ModConfigSpec.BooleanValue CLOUDS_ENABLED = BUILDER
+            .comment("Serilis worlds: draw the planetary weather's clouds (vanilla's cloud layer is never drawn there).")
+            .define("clouds.enabled", true);
+    public static final ModConfigSpec.IntValue CLOUDS_DISTANCE = BUILDER
+            .comment("How far clouds are drawn (blocks).")
+            .defineInRange("clouds.distance", 3000, 256, 12000);
+    public static final ModConfigSpec.IntValue CLOUDS_STEPS = BUILDER
+            .comment("Samples along each pixel's ray through the cloud layer (more: smoother, slower).")
+            .defineInRange("clouds.steps", 24, 6, 64);
+
+    public static final ModConfigSpec.BooleanValue WATER_FX = BUILDER
+            .comment("Procedural water surface: waves that follow the wind (direction, roughness, whitecaps) instead of",
+                    "vanilla's water animation. Off restores vanilla water.")
+            .define("waterFx.enabled", true);
+    public static final ModConfigSpec.IntValue WATER_FX_RESOLUTION = BUILDER
+            .comment("Procedural water pixels per block: 32 (sharp) or 16 (a quarter of the cost, vanilla's texel size).")
+            .defineInRange("waterFx.resolution", 32, 16, 32);
+    public static final ModConfigSpec.DoubleValue WATER_FX_STRENGTH = BUILDER
+            .comment("Contrast of the procedural water's waves and highlights (1 = as measured on real water).")
+            .defineInRange("waterFx.strength", 1.0, 0.0, 2.0);
+
+    // wind (see docs/wind.md)
+    public static final ModConfigSpec.BooleanValue WIND_PARTICLES = BUILDER
+            .comment("Wind: all particles drift with the local wind (sheltered by walls, roofs and hills).")
+            .define("wind.particles", true);
+    public enum BlownSand { OFF, LOW, HIGH }
+    public static final ModConfigSpec.EnumValue<BlownSand> WIND_BLOWN_SAND = BUILDER
+            .comment("Wind: sand hopping and dust haze lifted by strong wind from dry, exposed sand, silt and loam.",
+                    "OFF, LOW (up to ~150 grains and puffs at once) or HIGH (up to ~600).")
+            .defineEnum("wind.blownSand", BlownSand.HIGH);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
+    public static boolean cloudsEnabled() { return !SPEC.isLoaded() || CLOUDS_ENABLED.getAsBoolean(); }
+    public static int cloudsDistance() { return SPEC.isLoaded() ? CLOUDS_DISTANCE.getAsInt() : 3000; }
+    public static int cloudsSteps() { return SPEC.isLoaded() ? CLOUDS_STEPS.getAsInt() : 24; }
+    public static boolean waterFx() { return !SPEC.isLoaded() || WATER_FX.getAsBoolean(); }
+    public static int waterFxResolution() { return SPEC.isLoaded() && WATER_FX_RESOLUTION.getAsInt() < 24 ? 16 : 32; }
+    public static double waterFxStrength() { return SPEC.isLoaded() ? WATER_FX_STRENGTH.getAsDouble() : 1.0; }
+
+    public static boolean windParticles() { return !SPEC.isLoaded() || WIND_PARTICLES.getAsBoolean(); }
+    public static BlownSand windBlownSand() { return SPEC.isLoaded() ? WIND_BLOWN_SAND.get() : BlownSand.HIGH; }
+    public static boolean organismSounds() { return !SPEC.isLoaded() || ORGANISM_SOUNDS.getAsBoolean(); }
+    public static float organismSoundsVolume() { return SPEC.isLoaded() ? (float) ORGANISM_SOUNDS_VOLUME.getAsDouble() : 1f; }
+    public static int organismSoundsListened() { return SPEC.isLoaded() ? ORGANISM_SOUNDS_LISTENED.getAsInt() : 24; }
+    public static int organismSoundsPlaying() { return SPEC.isLoaded() ? ORGANISM_SOUNDS_PLAYING.getAsInt() : 8; }
+    public static boolean mapDiskCache() { return !SPEC.isLoaded() || MAP_DISK_CACHE.getAsBoolean(); }
+    public static long mapDiskCacheBytes() { return (SPEC.isLoaded() ? MAP_DISK_CACHE_MIB.getAsInt() : 256) * 1024L * 1024L; }
+    public static int mapThreads() {
+        int threads = SPEC.isLoaded() ? MAP_THREADS.getAsInt() : 0;
+        return threads > 0 ? threads : Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 2, 6);
+    }
     public static boolean lodDepthHandover() { return !SPEC.isLoaded() || LOD_DEPTH_HANDOVER.getAsBoolean(); }
     public static boolean lodTexturedWater() { return SPEC.isLoaded() && LOD_TEXTURED_WATER.getAsBoolean(); }
     public static boolean lodWaterAbsorption() { return SPEC.isLoaded() && LOD_WATER_ABSORPTION.getAsBoolean(); }
@@ -118,7 +196,10 @@ public final class SerilisClientConfig {
 
     public static int previewResolution() { return SPEC.isLoaded() ? PREVIEW_RESOLUTION.getAsInt() : 256; }
     public static boolean previewProgressive() { return !SPEC.isLoaded() || PREVIEW_PROGRESSIVE.getAsBoolean(); }
-    public static int previewThreads() { return SPEC.isLoaded() ? PREVIEW_THREADS.getAsInt() : 2; }
+    public static int previewThreads() {
+        int threads = SPEC.isLoaded() ? PREVIEW_THREADS.getAsInt() : 0;
+        return threads > 0 ? threads : Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 2, 6);
+    }
     public static int previewPaintMillis() { return SPEC.isLoaded() ? PREVIEW_PAINT_MILLIS.getAsInt() : 4; }
     public static boolean previewClimateCache() { return !SPEC.isLoaded() || PREVIEW_CLIMATE_CACHE.getAsBoolean(); }
     public static int previewClimateCells() { return Integer.highestOneBit(SPEC.isLoaded() ? PREVIEW_CLIMATE_CELLS.getAsInt() : 65536); }

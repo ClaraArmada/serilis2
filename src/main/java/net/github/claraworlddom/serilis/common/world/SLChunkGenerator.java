@@ -14,8 +14,17 @@ import net.github.claraworlddom.serilis.common.world.geology.RockType;
 import net.github.claraworlddom.serilis.common.world.geology.SandType;
 import net.github.claraworlddom.serilis.common.world.geology.SoilType;
 import net.minecraft.core.Direction;
+import net.github.claraworlddom.serilis.common.fluids.MoltenComposition;
+import net.github.claraworlddom.serilis.common.fluids.MoltenContents;
+import net.github.claraworlddom.serilis.common.world.geology.Deposit;
+import net.github.claraworlddom.serilis.common.world.geology.Organism;
+import net.github.claraworlddom.serilis.common.blocks.OrganismBlock;
+import net.github.claraworlddom.serilis.common.blocks.StromatoliteBlock;
+import net.github.claraworlddom.serilis.common.world.geology.StromatoliteForm;
+import net.github.claraworlddom.serilis.common.world.geology.MagmaComposition;
 import net.github.claraworlddom.serilis.common.world.tectonic.ClimateModel;
 import net.github.claraworlddom.serilis.common.world.tectonic.ColumnProfile;
+import net.github.claraworlddom.serilis.common.world.tectonic.Period;
 import net.github.claraworlddom.serilis.common.world.tectonic.TectonicTerrain;
 import net.github.claraworlddom.serilis.common.world.tectonic.TerrainSections;
 import net.github.claraworlddom.serilis.common.world.tectonic.WorldShape;
@@ -94,6 +103,14 @@ public class SLChunkGenerator extends ChunkGenerator {
         }
     }, shape -> DataResult.success(new RawShape(shape.projection(), shape.width(), shape.aspectRatio())));
 
+    public static final Codec<Period> PERIOD_CODEC = Codec.STRING.comapFlatMap(name -> {
+        try {
+            return DataResult.success(Period.byName(name));
+        } catch (IllegalArgumentException e) {
+            return DataResult.error(e::getMessage);
+        }
+    }, Period::serializedName);
+
     public static final MapCodec<SLChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BiomeSource.CODEC.fieldOf("biome_source").forGetter((c) -> c.biomeSource), // may need to change later
             Codec.INT.optionalFieldOf("sea_level", 63).forGetter(c -> c.seaLevel),
@@ -103,8 +120,16 @@ public class SLChunkGenerator extends ChunkGenerator {
             Codec.doubleRange(0.1, 16).optionalFieldOf("vertical_scale", 1.0).forGetter(c -> c.verticalScale),
             Codec.doubleRange(0, 2).optionalFieldOf("erosion_strength", 1.0).forGetter(c -> c.erosionStrength),
             WORLD_SHAPE_CODEC.optionalFieldOf("world", WorldShape.UNBOUNDED).forGetter(c -> c.shape),
-            Codec.intRange(0, 2).optionalFieldOf("generator_revision", 0).forGetter(c -> c.generationRevision)
-    ).apply(instance, instance.stable(SLChunkGenerator::new)));
+            Codec.intRange(0, TectonicTerrain.LATEST_REVISION).optionalFieldOf("generator_revision", 0).forGetter(c -> c.generationRevision),
+            // the old setting: "alive" (default) or "barren"; read for old worlds, and still written (so a world opened
+            // in an older version keeps its life or lack of it as far as that version can tell)
+            Codec.STRING.validate(s -> s.equals("alive") || s.equals("barren") ? DataResult.success(s) : DataResult.error(() -> "biosphere: alive or barren"))
+                    .optionalFieldOf("biosphere").forGetter(c -> java.util.Optional.of(c.period.barren() ? "barren" : "alive")),
+            // the geological period (see Period); absent in old saves, which take theirs from "biosphere"
+            PERIOD_CODEC.optionalFieldOf("period").forGetter(c -> java.util.Optional.of(c.period))
+    ).apply(instance, instance.stable((biomes, sea, minY, height, vertical, erosion, shape, revision, biosphere, period) ->
+            new SLChunkGenerator(biomes, sea, minY, height, vertical, erosion, shape, revision,
+                    period.orElseGet(() -> Period.fromBiosphere(biosphere.map("barren"::equals).orElse(false)))))));
 
     private static final Identifier TERRAIN_RANDOM = Identifier.fromNamespaceAndPath(Serilis.MODID, "terrain");
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
@@ -119,6 +144,8 @@ public class SLChunkGenerator extends ChunkGenerator {
     private final double erosionStrength;
     private final WorldShape shape;
     private final int generationRevision;
+    /** The geological period (the {@code period} setting, formerly {@code biosphere}). */
+    private final Period period;
     // Built once per seed; parallel first-chunk requests share routing and cache initialization.
     private volatile @Nullable TerrainSections terrain;
 
@@ -127,7 +154,18 @@ public class SLChunkGenerator extends ChunkGenerator {
     }
 
     public SLChunkGenerator(BiomeSource biomeSource, int seaLevel, int minY, int height, double verticalScale, double erosionStrength, WorldShape shape, int generationRevision) {
+        this(biomeSource, seaLevel, minY, height, verticalScale, erosionStrength, shape, generationRevision, false);
+    }
+
+    public SLChunkGenerator(BiomeSource biomeSource, int seaLevel, int minY, int height, double verticalScale, double erosionStrength, WorldShape shape,
+                            int generationRevision, boolean barren) {
+        this(biomeSource, seaLevel, minY, height, verticalScale, erosionStrength, shape, generationRevision, Period.fromBiosphere(barren));
+    }
+
+    public SLChunkGenerator(BiomeSource biomeSource, int seaLevel, int minY, int height, double verticalScale, double erosionStrength, WorldShape shape,
+                            int generationRevision, Period period) {
         super(biomeSource);
+        this.period = period;
         if (height < 16 || height > DimensionType.Y_SIZE || (height & 15) != 0 || (minY & 15) != 0
                 || minY < DimensionType.MIN_Y || (long)minY + height > (long)DimensionType.MAX_Y + 1)
             throw new IllegalArgumentException("Terran height exceeds the currently supported bounded coordinate format");
@@ -152,7 +190,26 @@ public class SLChunkGenerator extends ChunkGenerator {
     public int generationRevision() { return generationRevision; }
 
     public SLChunkGenerator withShape(WorldShape shape) {
-        return new SLChunkGenerator(biomeSource, seaLevel, minY, height, verticalScale, erosionStrength, shape, generationRevision);
+        return new SLChunkGenerator(biomeSource, seaLevel, minY, height, verticalScale, erosionStrength, shape, generationRevision, period);
+    }
+
+    /** The same world with an alive (Cenozoic) or barren (Tonian) biosphere. */
+    public SLChunkGenerator withBiosphere(boolean barren) {
+        return withPeriod(Period.fromBiosphere(barren));
+    }
+
+    /** The same world in another geological period. */
+    public SLChunkGenerator withPeriod(Period period) {
+        return new SLChunkGenerator(biomeSource, seaLevel, minY, height, verticalScale, erosionStrength, shape, generationRevision, period);
+    }
+
+    /** No plants, animals or fungi have ever lived ({@link Period#barren}). */
+    public boolean barren() {
+        return period.barren();
+    }
+
+    public Period period() {
+        return period;
     }
 
     public double verticalScale() {
@@ -179,14 +236,14 @@ public class SLChunkGenerator extends ChunkGenerator {
 
     public TerrainSections terrainForSeed(HolderGetter<NormalNoise> noises, long worldSeed, int climateCacheCells, int caveCacheRegions) {
         RandomState random = RandomState.create(noises, worldSeed, false, Blocks.STONE.defaultBlockState(), 63, NoiseRouterData.none());
-        TectonicTerrain terrain = new TectonicTerrain(terrainSeed(random), getSeaLevel(), shape, verticalScale, erosionStrength, 1, generationRevision);
+        TectonicTerrain terrain = new TectonicTerrain(terrainSeed(random), getSeaLevel(), shape, verticalScale, erosionStrength, 1, generationRevision, period);
         ClimateModel climate = climateCacheCells == 0 ? new ClimateModel(terrain, getSeaLevel())
                 : new ClimateModel(terrain, getSeaLevel(), climateCacheCells);
         return new TerrainSections(terrain, climate, getSeaLevel(), caveCacheRegions);
     }
 
     private TerrainSections createTerrain(long terrainSeed) {
-        TectonicTerrain terrain = new TectonicTerrain(terrainSeed, getSeaLevel(), shape, verticalScale, erosionStrength, 1, generationRevision);
+        TectonicTerrain terrain = new TectonicTerrain(terrainSeed, getSeaLevel(), shape, verticalScale, erosionStrength, 1, generationRevision, period);
         return new TerrainSections(terrain, new ClimateModel(terrain, getSeaLevel()), getSeaLevel());
     }
 
@@ -267,7 +324,8 @@ public class SLChunkGenerator extends ChunkGenerator {
     }
 
     private static BlockState[] buildBlockTable() {
-        BlockState[] table = new BlockState[TerrainSections.Material.BOULDER.with((RockType.values().length - 1) | 3 << 5) + 1];
+        BlockState[] table = new BlockState[Math.max(Math.max(TerrainSections.Material.BOULDER.with((RockType.values().length - 1) | 3 << 5),
+                TerrainSections.Material.DEPOSIT.with(Deposit.values().length - 1)), TerrainSections.Material.LIFE.with(Organism.values().length * 2 - 1)) + 1];
         table[TerrainSections.Material.AIR.id()] = AIR;
         table[TerrainSections.Material.WATER.id()] = WATER;
         table[TerrainSections.Material.SNOW.id()] = Blocks.SNOW_BLOCK.defaultBlockState();
@@ -290,6 +348,25 @@ public class SLChunkGenerator extends ChunkGenerator {
         }
         for (SandType sand : SandType.values()) {
             table[TerrainSections.Material.SAND.with(sand.ordinal())] = SerilisBlocks.SANDS.get(sand).get().defaultBlockState();
+        }
+        for (MagmaComposition c : MagmaComposition.values()) {
+            for (int heat = 0; heat < MagmaComposition.HEAT_STEPS; heat++) {
+                table[TerrainSections.Material.MOLTEN.with(c.variant(heat))] = SerilisBlocks.MOLTEN_ROCK.get()
+                        .state(new MoltenContents(MoltenComposition.of(c), heat));
+            }
+            table[TerrainSections.Material.MUSH.with(c.ordinal())] = SerilisBlocks.CRYSTAL_MUSH.get(c).get().defaultBlockState();
+        }
+        for (Deposit d : Deposit.values()) {
+            BlockState state = SerilisBlocks.DEPOSITS.get(d).get().defaultBlockState();
+            // nodules only form on the sea floor: generated in the water
+            if (d == Deposit.POLYMETALLIC_NODULE) state = state.setValue(net.github.claraworlddom.serilis.common.blocks.FallingShapeBlock.WATERLOGGED, true);
+            table[TerrainSections.Material.DEPOSIT.with(d.ordinal())] = state;
+        }
+        for (Organism o : Organism.values()) {
+            BlockState state = SerilisBlocks.ORGANISMS.get(o).get().defaultBlockState();
+            table[TerrainSections.Material.LIFE.with(o.ordinal() << 1)] = state;
+            table[TerrainSections.Material.LIFE.with(o.ordinal() << 1 | 1)] = state.hasProperty(OrganismBlock.WATERLOGGED)
+                    ? state.setValue(OrganismBlock.WATERLOGGED, true) : state;
         }
         return table;
     }
@@ -394,7 +471,8 @@ public class SLChunkGenerator extends ChunkGenerator {
                 for (int z = 0; z < TerrainSections.SIZE; z++) {
                     for (int y = 0; y < TerrainSections.SIZE; y++) {
                         int material = terrain.materialAt(footprint, x, minY + y, z);
-                        if (material != TerrainSections.Material.AIR.id()) section.setBlockState(x, y, z, blockFor(material), false);
+                        if (material == LIVING_STROMATOLITE) section.setBlockState(x, y, z, stromatolite(terrain, footprint, x, minY + y, z), false);
+                        else if (material != TerrainSections.Material.AIR.id()) section.setBlockState(x, y, z, blockFor(material), false);
                     }
                 }
             }
@@ -402,6 +480,80 @@ public class SLChunkGenerator extends ChunkGenerator {
             section.release();
         }
         return section;
+    }
+
+    // ---------------------------------------------------------------- living stromatolites (benthic)
+
+    private static final int LIVING_STROMATOLITE = TerrainSections.Material.DEPOSIT.with(Deposit.STROMATOLITE.ordinal());
+
+    /**
+     * A living stromatolite shaped as it stands: the reef's growth form (one per region; stemmed for heads reaching the
+     * surface of warm, arid shallows: {@link StromatoliteForm#forHead}), joined to the stromatolites
+     * above, below and beside it (looked up in the neighbouring chunk's columns at the edges; beside it only where both
+     * stand on a full floor, as {@link StromatoliteBlock} joins them), and waterlogged at or
+     * under the water's surface. The terrain's materials are unchanged (a stromatolite is still a stromatolite to
+     * every map, heightmap and checksum); only the block state is finer. Old chunks keep their full blocks.
+     */
+    private BlockState stromatolite(TerrainSections terrain, TerrainSections.Footprint footprint, int x, int y, int z) {
+        ColumnProfile column = footprint.column(x, z);
+        StromatoliteForm form = headForm(terrain, footprint, x, y, z);
+        BlockState state = SerilisBlocks.DEPOSITS.get(Deposit.STROMATOLITE).get().defaultBlockState()
+                .setValue(StromatoliteBlock.FORM, StromatoliteBlock.Form.of(form))
+                .setValue(StromatoliteBlock.UP, column.material(y + 1) == LIVING_STROMATOLITE)
+                .setValue(StromatoliteBlock.DOWN, column.material(y - 1) == LIVING_STROMATOLITE)
+                .setValue(StromatoliteBlock.WATERLOGGED, column.hasWater() && y <= column.waterLevel());
+        // sideways joins only where both stand on a full floor (merged feet, domes grown together; no lintels)
+        StromatoliteForm.Floor floor = stromatoliteFloor(terrain, footprint, x, y, z);
+        for (Direction d : Direction.Plane.HORIZONTAL) {
+            int nx = x + d.getStepX(), nz = z + d.getStepZ();
+            boolean join = floor == StromatoliteForm.Floor.FULL && livingStromatolite(terrain, footprint, nx, y, nz)
+                    && StromatoliteForm.joins(floor, stromatoliteFloor(terrain, footprint, nx, y, nz));
+            state = state.setValue(StromatoliteBlock.side(d), join);
+        }
+        return state;
+    }
+
+    /** The form of the living stromatolite at a column of a footprint (local x, z; may lie in the next footprint). */
+    private StromatoliteForm headForm(TerrainSections terrain, TerrainSections.Footprint footprint, int x, int y, int z) {
+        int size = TerrainSections.SIZE;
+        if (x < 0 || z < 0 || x >= size || z >= size) {
+            footprint = terrain.footprint(footprint.sectionX() + Math.floorDiv(x, size), footprint.sectionZ() + Math.floorDiv(z, size));
+            x = Math.floorMod(x, size);
+            z = Math.floorMod(z, size);
+        }
+        ColumnProfile column = footprint.column(x, z);
+        int wx = footprint.sectionX() * size + x, wz = footprint.sectionZ() * size + z;
+        StromatoliteForm form = StromatoliteForm.forRegion(wx, wz, terrain.terrain().seed());
+        if (form == StromatoliteForm.COLUMNAR || form == StromatoliteForm.DOMAL) {
+            // heads reaching the surface in warm, arid shallows grow on stems (Hamelin Pool's clubs and mushrooms)
+            int top = y;
+            while (top < y + 16 && column.material(top + 1) == LIVING_STROMATOLITE) top++;
+            if (column.hasWater() && top >= column.waterLevel()) {
+                double cx = shape.canonicalX(wx);
+                form = StromatoliteForm.forHead(form, true, terrain.climate().temperature(cx, wz, column.waterLevel()), terrain.climate().humidity(cx, wz));
+            }
+        }
+        return form;
+    }
+
+    /** What the stromatolite at a column (local x, z; may lie in the next footprint) and height stands on. */
+    private StromatoliteForm.Floor stromatoliteFloor(TerrainSections terrain, TerrainSections.Footprint footprint, int x, int y, int z) {
+        if (livingStromatolite(terrain, footprint, x, y - 1, z)) return StromatoliteForm.floor(headForm(terrain, footprint, x, y - 1, z), false);
+        int size = TerrainSections.SIZE;
+        TerrainSections.Footprint f = x < 0 || z < 0 || x >= size || z >= size
+                ? terrain.footprint(footprint.sectionX() + Math.floorDiv(x, size), footprint.sectionZ() + Math.floorDiv(z, size)) : footprint;
+        ColumnProfile column = f.column(Math.floorMod(x, size), Math.floorMod(z, size));
+        return StromatoliteForm.floor(null, column.onMap() && TerrainSections.Material.kind(column.material(y - 1)).solid());
+    }
+    private static boolean livingStromatolite(TerrainSections terrain, TerrainSections.Footprint footprint, int x, int y, int z) {
+        int size = TerrainSections.SIZE;
+        if (x < 0 || z < 0 || x >= size || z >= size) {
+            footprint = terrain.footprint(footprint.sectionX() + Math.floorDiv(x, size), footprint.sectionZ() + Math.floorDiv(z, size));
+            x = Math.floorMod(x, size);
+            z = Math.floorMod(z, size);
+        }
+        ColumnProfile column = footprint.column(x, z);
+        return column.onMap() && column.material(y) == LIVING_STROMATOLITE;
     }
 
     /** Heightmaps vanilla would otherwise re-derive by scanning every column after this step. */
@@ -484,6 +636,8 @@ public class SLChunkGenerator extends ChunkGenerator {
         } else {
             list.add("SL terrain: outside the map");
         }
+        String stations = net.github.claraworlddom.serilis.common.organisms.world.ObservationStations.debugLine;
+        if (!stations.isEmpty()) list.add(stations);
     }
 
     // ---------------------------------------------------------------- nothing else is generated
@@ -508,7 +662,8 @@ public class SLChunkGenerator extends ChunkGenerator {
     @Override
     public WeightedList<MobSpawnSettings.SpawnerData> getMobsAt(Level level, StructureManager structureManager, MobCategory category, BlockPos pos) {
         // an empty list also skips the per-chunk spawning work
-        return SerilisConfig.naturalMobSpawning() ? super.getMobsAt(level, structureManager, category, pos) : WeightedList.of();
+        // a barren world (Tonian, Early Ediacaran) has no animals to spawn
+        return SerilisConfig.naturalMobSpawning() && !period.barren() ? super.getMobsAt(level, structureManager, category, pos) : WeightedList.of();
     }
 
     // ---------------------------------------------------------------- dimensions

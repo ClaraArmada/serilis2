@@ -6,6 +6,7 @@ import net.github.claraworlddom.serilis.common.SerilisConfig;
 import net.github.claraworlddom.serilis.common.test.SerilisGameTests;
 import net.github.claraworlddom.serilis.common.SerilisCreativeTabs;
 import net.github.claraworlddom.serilis.common.blocks.SerilisBlocks;
+import net.github.claraworlddom.serilis.common.fluids.SerilisFluids;
 import net.github.claraworlddom.serilis.common.items.SerilisItems;
 import net.github.claraworlddom.serilis.common.world.SLWorldGen;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -27,10 +28,13 @@ public class Serilis
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public Serilis(IEventBus bus, ModContainer container) {
+        SerilisFluids.register(bus);
         SerilisBlocks.BLOCKS.register(bus);
         SerilisItems.ITEMS.register(bus);
 
         bus.addListener(this::addCreative);
+        bus.addListener((net.neoforged.neoforge.common.world.chunk.RegisterTicketControllersEvent e) ->
+                e.register(net.github.claraworlddom.serilis.common.organisms.world.ObservationStations.TICKETS));
 
         SerilisCreativeTabs.CREATIVE_TABS.register(bus);
 
@@ -39,6 +43,9 @@ public class Serilis
         ModSounds.register(bus);
         SerilisEffects.MOB_EFFECTS.register(bus);
         SerilisGameTests.register(bus);
+        net.github.claraworlddom.serilis.common.test.TemperatureGameTests.register(bus);
+        net.github.claraworlddom.serilis.common.test.BenthicGameTests.register(bus);
+        net.github.claraworlddom.serilis.common.test.WeatherGameTests.register(bus);
 
         container.registerConfig(ModConfig.Type.CLIENT, SerilisClientConfig.SPEC);
         container.registerConfig(ModConfig.Type.SYNCED, SerilisConfig.SPEC);

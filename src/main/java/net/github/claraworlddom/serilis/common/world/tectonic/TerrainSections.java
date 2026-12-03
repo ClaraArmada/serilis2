@@ -20,7 +20,18 @@ public final class TerrainSections {
      */
     public enum Material {
         AIR(false), WATER(false), ROCK(true), GRAVEL(true), SOIL(true), SAND(true), SNOW(true), ICE(true),
-        PACKED_ICE(true), FIRN(true), LOOSE_ROCK(true), BOULDER(true);
+        PACKED_ICE(true), FIRN(true), LOOSE_ROCK(true), BOULDER(true),
+        /** Molten rock (a fluid): variant {@link net.github.claraworlddom.serilis.common.world.geology.MagmaComposition#variant}. */
+        MOLTEN(false),
+        /** Crystal mush: hot, mostly crystallised magma; variant = composition ordinal. */
+        MUSH(true),
+        /** Hydrothermal deposit or vent; variant = {@link net.github.claraworlddom.serilis.common.world.geology.Deposit} ordinal. */
+        DEPOSIT(true),
+        /**
+         * A living thing (revision 9+); variant = {@link net.github.claraworlddom.serilis.common.world.geology.Organism}
+         * ordinal shifted left one, with the low bit set when it stands in water.
+         */
+        LIFE(false);
 
         static final int KIND_BITS = 4;
         private static final Material[] VALUES = values();
@@ -67,7 +78,8 @@ public final class TerrainSections {
      * @param capTop       highest y touched by a surface feature cap (MIN_VALUE if none)
      */
     public record Footprint(int sectionX, int sectionZ, ColumnProfile[] columns, boolean allOnMap, boolean anyOnMap,
-                            int lowestStone, int highestStone, int highestTop, int lowestWater, int capBottom, int capTop) {
+                            int lowestStone, int highestStone, int highestTop, int lowestWater, int capBottom, int capTop,
+                            int bodyBottom, int bodyTop) {
         public ColumnProfile column(int localX, int localZ) {
             return columns[localX * SIZE + localZ];
         }
@@ -77,6 +89,8 @@ public final class TerrainSections {
     private final ClimateModel climate;
     private final Geology geology;
     private final SolubleCaves caves;
+    /** Magma bodies, aquifers and hydrothermal features (revision 5+), else null. */
+    private final Underground underground;
     private final TerrainNoise soilNoise;
     /** How far (blocks) humidity lookups for the ground are displaced, to bend soil boundaries. */
     private static final double HUMIDITY_WARP = 120;
@@ -99,6 +113,44 @@ public final class TerrainSections {
         this.caves = caveCacheRegions == 0 ? new SolubleCaves(terrain, climate, seaLevel, geology)
                 : new SolubleCaves(terrain, climate, seaLevel, geology, caveCacheRegions);
         this.soilNoise = new TerrainNoise(terrain.seed() ^ 0x3C6EF372FE94F82BL);
+        this.underground = terrain.volcanism() != null ? new Underground(terrain, geology, climate, seaLevel) : null;
+        if (underground != null) underground.humidityAt = this::humidity;
+    }
+
+    /** Finds examples of volcanic and underground features (revision 5+). */
+    public FeatureFinder finder() {
+        return new FeatureFinder(this);
+    }
+
+    Underground underground() {
+        return underground;
+    }
+
+    /** Diagnostics: aquifers (revision 5+) with their centre within a box. */
+    public List<String> listAquifers(double x0, double z0, double x1, double z1) {
+        return underground == null ? List.of() : underground.listAquifers(x0, z0, x1, z1);
+    }
+
+    /**
+     * A hydrothermal vent as the running world sees it: its throat column, where its heat and water enter the throat
+     * ({@code sourceY}), what kind it is and its size (1-3).
+     */
+    public record VentSite(int x, int z, int sourceY, VentKind kind, int size) {
+    }
+
+    /** The hydrothermal vents (revision 5+) whose throat lies in a chunk. Builds the throat columns: cache the result. */
+    public List<VentSite> ventSites(int chunkX, int chunkZ) {
+        if (underground == null) return List.of();
+        List<Volcanism.Vent> vents = new java.util.ArrayList<>();
+        terrain.volcanism().vents(chunkX * 16 + 8, chunkZ * 16 + 8, 10, vents);
+        List<VentSite> sites = new java.util.ArrayList<>();
+        for (Volcanism.Vent v : vents) {
+            int x = terrain.shape().canonicalX((int) Math.floor(v.x())), z = (int) Math.floor(v.z());
+            if (x >> 4 != chunkX || z >> 4 != chunkZ) continue;
+            ColumnProfile p = column(x, z);
+            if (p.vent() != null) sites.add(new VentSite(x, z, p.ventSourceY(), p.vent(), p.ventSize()));
+        }
+        return sites;
     }
 
     public TectonicTerrain terrain() {
@@ -157,6 +209,16 @@ public final class TerrainSections {
         return LandformContext.lerp(gz - j, LandformContext.lerp(gx - i, a, b), LandformContext.lerp(gx - i, c, d));
     }
 
+    /**
+     * The coarse (32-block) landform at the grid point nearest (x, z), without interpolating between four: a quarter
+     * of the cost, for maps whose pixels are far wider than the grid (the world creation preview).
+     */
+    public LandformContext landformNear(double x, double z) {
+        WorldShape shape = terrain.shape();
+        double step = shape.periodicCell(32);
+        return landforms.get(shape.wrapCellX((int) Math.round(x / step), step), 1, (int) Math.round(z / step));
+    }
+
     private LandformContext computeLandform(int i, int level, int j) {
         double step = terrain.shape().periodicCell(level == 0 ? 8 : 32);
         return LandformContext.sample((x, z) -> landformHeights.get(
@@ -170,14 +232,45 @@ public final class TerrainSections {
                 : terrain.lodColumnAt(i * step, j * step);
     }
 
+    /**
+     * The surface material of a column for maps, cheaply: rock and the surface rules (soils, sand, snow, ice, scree),
+     * without the bodies underground, vents, boulders or living things (a map pixel can't show them), and with the
+     * slope and curvature taken from the caller's own heights ({@code heights}, sampled {@code step} apart) rather than
+     * from exact columns.
+     */
+    public int mapSurface(double x, double z, int height, int waterLevel, java.util.function.DoubleBinaryOperator heights, double step) {
+        if (!terrain.shape().contains((int) Math.floor(x), (int) Math.floor(z))) return Material.AIR.id();
+        return mapSurface(x, z, height, waterLevel, LandformContext.sample(heights, x, z, step));
+    }
+
+    /** {@link #mapSurface} with a known landform (the world creation preview passes {@link #landform(double, double, double)}). */
+    public int mapSurface(double x, double z, int height, int waterLevel, LandformContext landform) {
+        if (!terrain.shape().contains((int) Math.floor(x), (int) Math.floor(z))) return Material.AIR.id();
+        Strata rock = geology.column(x, z, height);
+        ColumnProfile profile = new ColumnProfile(height, waterLevel, true, rock, null, x, z, null);
+        if (terrain.barren()) markBarren(profile, x, z);
+        Hydrology water = terrain.hydrology();
+        boolean sea = water != null ? water.oceanWeight(x, z) >= 0.5 && profile.hasWater() : isSea(profile);
+        SurfaceFeatures.Column column = new SurfaceFeatures.Column(profile, (int) Math.floor(x), (int) Math.floor(z),
+                climate.temperature(x, z, profile.topNonAirY()), climate.humidity(x, z), landform.slope(), sea,
+                water != null ? beachOcean(x, z, water.oceanWeight(x, z)) : sea ? 1 : 0, seaLevel, terrain.verticalScale(), landform);
+        for (SurfaceFeatures.Feature feature : SurfaceFeatures.ALL) applyFeature(feature, column);
+        return profile.surfaceMaterial();
+    }
+
     private ColumnProfile profile(double x, double z, int height, int waterLevel, boolean onMap,
                                   List<SurfaceFeatures.Feature> features, LandformContext context) {
-        ColumnProfile profile = new ColumnProfile(height, waterLevel, onMap, onMap ? geology.column(x, z, height) : null, caves, x, z);
+        Strata rock = onMap ? geology.column(x, z, height) : null;
+        ColumnProfile profile = new ColumnProfile(height, waterLevel, onMap, rock, caves, x, z,
+                onMap && underground != null ? underground.column(x, z, height, rock) : null);
+        if (terrain.barren()) markBarren(profile, x, z);
+        if (onMap && underground != null) underground.surface(x, z, profile, humidity(x, z));
         if (onMap && !profile.surfaceOpening() && !features.isEmpty()) {
             double temperature = climate.temperature(x, z, profile.topNonAirY());
             SurfaceFeatures.Column column = surfaceColumn(x, z, profile, temperature, context);
             for (SurfaceFeatures.Feature feature : features) applyFeature(feature, column);
         }
+        if (onMap && underground != null) underground.afterFeatures(x, z, profile);
         return profile;
     }
 
@@ -194,10 +287,25 @@ public final class TerrainSections {
         feature.apply(column);
     }
 
+    /**
+     * A barren column. Revision 11+ adds the sand-sheet field: without plants nothing held loose sediment, so before
+     * land plants rivers spread as wide sheets of braided sand and gravel and wind sorted the sand into sheets and
+     * dunes (the Precambrian's sheet-braided sandstones); lowlands get patches of loose sand between gravel lags.
+     */
+    private void markBarren(ColumnProfile profile, double x, double z) {
+        profile.markBarren();
+        if (terrain.planetScaleRelief()) profile.sandSheet(soilNoise.fbm(terrain.shape().surfacePoint(x, z), 180, 3, 9));
+    }
+
+    /** The ocean weight beaches see: revision 11+ limits it to a physical width (see {@link CoastalLandforms#beachOcean}). */
+    private double beachOcean(double x, double z, double ocean) {
+        return terrain.planetScaleRelief() ? terrain.coasts().beachOcean(x, z, ocean) : ocean;
+    }
+
     private SurfaceFeatures.Column surfaceColumn(double x, double z, ColumnProfile profile, double temperature,
                                                 LandformContext context) {
         Hydrology water = terrain.hydrology();
-        double ocean = water != null ? water.oceanWeight(x, z) : isSea(profile) ? 1 : 0;
+        double ocean = water != null ? beachOcean(x, z, water.oceanWeight(x, z)) : isSea(profile) ? 1 : 0;
         Hydrology.WaterBody body = water != null ? water.waterBody(x, z, profile.hasWater(), profile.height())
                 : isSea(profile) ? Hydrology.WaterBody.SEA : Hydrology.WaterBody.LAND;
         if (body == Hydrology.WaterBody.RIVER && profile.waterLevel() == seaLevel - 1
@@ -285,18 +393,24 @@ public final class TerrainSections {
 
         ColumnProfile[] columns = new ColumnProfile[n];
         int lowest = Integer.MAX_VALUE, highest = Integer.MIN_VALUE, highestTop = Integer.MIN_VALUE, lowestWater = Integer.MAX_VALUE;
-        int capBottom = Integer.MAX_VALUE, capTop = Integer.MIN_VALUE;
+        int capBottom = Integer.MAX_VALUE, capTop = Integer.MIN_VALUE, bodyBottom = Integer.MAX_VALUE, bodyTop = Integer.MIN_VALUE;
         for (int i = 0; i < n; i++) {
             int lx = i / SIZE, lz = i % SIZE, x = minX + lx, z = minZ + lz;
             int height = raw.heights()[i];
-            ColumnProfile profile = new ColumnProfile(height, raw.waterLevels()[i], onMap[i],
-                    onMap[i] ? geology.column(x, z, height) : null, caves, x, z);
+            Strata rock = onMap[i] ? geology.column(x, z, height) : null;
+            ColumnProfile profile = new ColumnProfile(height, raw.waterLevels()[i], onMap[i], rock, caves, x, z,
+                    onMap[i] && underground != null ? underground.column(x, z, height, rock) : null);
             columns[i] = profile;
+            if (terrain.barren()) markBarren(profile, x, z);
             if (!onMap[i]) continue;
+            if (underground != null) underground.surface(x, z, profile, humidity(x, z));
+            bodyBottom = Math.min(bodyBottom, profile.bodiesBottom());
+            bodyTop = Math.max(bodyTop, profile.bodiesTop());
             if (!profile.surfaceOpening() && !valid.isEmpty()) {
                 SurfaceFeatures.Column column = surfaceColumn(x, z, profile, temperature[i], landform(x, z, false));
                 for (SurfaceFeatures.Feature feature : valid) applyFeature(feature, column);
             }
+            if (underground != null) underground.afterFeatures(x, z, profile);
             lowest = Math.min(lowest, profile.height());
             highest = Math.max(highest, profile.height());
             highestTop = Math.max(highestTop, profile.topNonAirY());
@@ -304,7 +418,8 @@ public final class TerrainSections {
             capBottom = Math.min(capBottom, profile.capBottom());
             capTop = Math.max(capTop, profile.capTop());
         }
-        return new Footprint(sectionX, sectionZ, columns, all, any, lowest, highest, highestTop, lowestWater, capBottom, capTop);
+        return new Footprint(sectionX, sectionZ, columns, all, any, lowest, highest, highestTop, lowestWater, capBottom, capTop,
+                bodyBottom, bodyTop);
     }
 
     /**
@@ -317,6 +432,7 @@ public final class TerrainSections {
         if (footprint.highestTop() < minY) return Material.AIR.id(); // caps never rise above the top; off-map is air too
         if (!footprint.allOnMap()) return MIXED; // part void, part terrain
         if (maxY >= footprint.capBottom() && minY <= footprint.capTop()) return MIXED; // surface features in here
+        if (maxY >= footprint.bodyBottom() && minY <= footprint.bodyTop()) return MIXED; // magma, aquifers, cenotes
         if (footprint.lowestStone() >= maxY) {
             // solid rock: uniform if one layer fills the whole range in every column
             int rock = footprint.columns()[0].strata().uniformRock(minY, maxY);

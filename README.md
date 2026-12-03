@@ -21,6 +21,29 @@ See the [roadmap](ROADMAP.md) for planned mechanics, known issues, and completed
 - Flat, equirectangular, and Mercator world shapes; planet maps wrap east–west.
 - A world creation preview with terrain, temperature, humidity, and wind views, editable seeds, and a numeric planet
   circumference input. Earth-size extents are experimental; circumference changes preserve the chosen vertical bounds.
+- Structural mountain belts on new worlds (generator revision 3): continuous range crests, fold-and-thrust belts whose
+  rock layers fold with the ridges, foreland basins and tilted fault-block ranges along rifts; and headwater streams
+  between the routed rivers. Existing worlds keep the revision they were created with.
+- Volcanoes on new worlds (generator revision 5): stratovolcanoes, shields, calderas and cinder fields where plates
+  make magma, with magma reservoirs, chambers, sills and conduits beneath them; molten rock as a separate fluid whose
+  composition and heat set its colour and flow; fumaroles, hot springs, geysers and black smokers; aquifers with
+  cenotes and springs. No eruptions yet. `/serilis find <feature>` locates examples. See [volcanism](docs/volcanism.md).
+- Boulders and mineral geology on new worlds (generator revision 7): glacial erratics, granite tors with stacked and
+  balancing boulders, kimberlite pipes, pegmatite dikes, skarn and massive sulfide with gossans over them, polymetallic
+  nodules on the abyssal floor, and stromatolites (living in hypersaline lagoons and crater lakes, fossil in ancient
+  dolomite). See [surface geology](docs/surface-geology.md).
+- Life on new worlds (generator revision 9 and later): seaweeds, seagrass, sponges, moss and floating algae that spread very slowly
+  where they can live and die where they can't; and a choice of geological period: the modern Cenozoic, the Early
+  Ediacaran (mat-covered, before animals, a little colder) or the Tonian (microbes only; no soil, plants, animals or what
+  they make). See [life](docs/life.md#periods).
+- Temperature: air and water temperatures with seasons, days, altitude and a thermocline, from a real sun; lakes
+  freeze in winter and thaw in spring, snow settles and melts, lava boils water off, plants grow by the temperature.
+  See [temperature](docs/temperature.md).
+- Weather: no vanilla weather on Serilis worlds; one moving atmosphere over the whole planet (humidity, cloud, pressure,
+  wind, fronts and lows, rain shadows, afternoon showers and thunderstorms) decides local rain, snow and lightning,
+  drawn with its own raymarched clouds. See [weather](docs/weather.md).
+- Organisms: tiny evolving blobs with gene regulatory networks and evolvable jointed bodies (Sims-style body graphs, slow pre-neural muscles), feeding, splitting and dying into detritus, simulated
+  in flat arrays and drawn in one call (thousands cost well under a millisecond a tick). See [organisms](docs/organisms.md).
 - Sparse former-glacier valley systems, differential rock weathering, and terrain-shaped snow retention. See the
   [realism checks](docs/terrain-realism-checks.md) for implemented behavior versus pending in-game validation.
 - Distant terrain rendering from terrain functions and remembered chunks, including observed trees and builds.
@@ -94,6 +117,10 @@ Tests can be run separately:
 .\gradlew.bat test
 .\gradlew.bat runGameTestServer
 ```
+
+`.\gradlew.bat perfTest` measures terrain generation costs against a recorded baseline (machine-dependent, so it
+is separate from `test`). Pinned reference scenes for before/after terrain comparisons are described in
+[docs/reference-scenes.md](docs/reference-scenes.md).
 
 Unit tests cover the pure Java terrain, strata, world wrapping maths, and distant terrain selection/meshing.
 Game tests run a headless game server and cover rock drops, cobblestone recipes, and loose-block behaviour.

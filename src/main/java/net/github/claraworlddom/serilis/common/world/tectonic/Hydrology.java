@@ -89,6 +89,12 @@ public final class Hydrology {
     private final DoubleBinaryOperator humidity;
     private final LossyCache<RiverCourse> refined = new LossyCache<>(1024, this::refine);
     private final LossyCache<RegionalDrainage> tributaries = new LossyCache<>(256, this::catchment);
+    /** Headwater streams of cells without a routed river (revision 3+), and each cell's water before them. */
+    private final boolean localStreams;
+    private final float[] rain;
+    // Set-associative: a direct-mapped slot shared by two active tiles would rebuild both on every other lookup.
+    private final LossyCache<LocalDrainage> localTiles = new LossyCache<>(1024, (x, unused, z) -> localTile(x, z), 8);
+    private final LossyCache<double[]> localSinks = new LossyCache<>(2048, (x, unused, z) -> localSinkLevels(x, z), 8);
 
     /** A column after hydrology: its (possibly carved) height and water surface ({@code Double.NEGATIVE_INFINITY} if dry). */
     public record Column(double height, double waterLevel) {
@@ -109,7 +115,14 @@ public final class Hydrology {
 
     public Hydrology(WorldShape shape, int seaLevel, DoubleBinaryOperator baseHeight, DoubleBinaryOperator humidity,
                      long seed, DoubleBinaryOperator erodibility, DoubleBinaryOperator detailedHeight) {
+        this(shape, seaLevel, baseHeight, humidity, seed, erodibility, detailedHeight, false);
+    }
+
+    /** @param localStreams whether cells without a routed river get their own headwater streams ({@link LocalDrainage}) */
+    public Hydrology(WorldShape shape, int seaLevel, DoubleBinaryOperator baseHeight, DoubleBinaryOperator humidity,
+                     long seed, DoubleBinaryOperator erodibility, DoubleBinaryOperator detailedHeight, boolean localStreams) {
         if (!shape.bounded()) throw new IllegalArgumentException("hydrology needs a bounded map");
+        this.localStreams = localStreams;
         this.shape = shape;
         this.localHeight = baseHeight;
         this.humidity = humidity;
@@ -146,7 +159,7 @@ public final class Hydrology {
         int[] order = priorityFlood();
 
         // rain per cell follows the latitude belts
-        float[] rain = new float[n];
+        rain = new float[n];
         for (int i = 0; i < n; i++) {
             double latitude = Math.abs(shape.latitude(pointX[i], pointZ[i]));
             rain[i] = (float) Math.max(0.15, ClimateModel.latitudeWetness(latitude));
@@ -530,6 +543,144 @@ public final class Hydrology {
         return best;
     }
 
+    // ---------------------------------------------------------------- local headwater streams (revision 3+)
+
+    /** Whether a cell gets local streams: land without a routed river, lake, playa or sea. */
+    private boolean localEligible(int i) {
+        return !ocean[i] && Double.isNaN(lakeLevel[i]) && Double.isNaN(playa[i]) && !isRiver(i) && downstream[i] >= 0;
+    }
+
+    private long localSeed(int cx, int cz) {
+        return noise.hash(cx, 0, cz, 77);
+    }
+
+    /** Water level before local streams at each sub-cell centre of a cell (NaN where dry). */
+    private double[] localSinkLevels(int cx, int cz) {
+        int n = LocalDrainage.SIDE * LocalDrainage.SIDE;
+        double[] levels = new double[n];
+        double x0 = minX + cx * cellX, z0 = minZ + cz * cellZ;
+        long seed = localSeed(cx, cz);
+        for (int i = 0; i < n; i++) {
+            double[] p = LocalDrainage.point(seed, i, x0, z0, cellX, cellZ);
+            Column c = column(p[0], p[1], localHeight.applyAsDouble(p[0], p[1]), false);
+            levels[i] = Double.isInfinite(c.waterLevel()) ? Double.NaN : c.waterLevel();
+        }
+        return levels;
+    }
+
+    private boolean localHasWater(int cx, int cz) {
+        for (double level : localSinks.get(cx, 0, cz)) if (!Double.isNaN(level)) return true;
+        return false;
+    }
+
+    /** A position in the map's own x range (tiles near the seam work in an unwrapped frame). */
+    private double canonical(double x) {
+        double w = shape.width();
+        return x - Math.floor((x - minX) / w) * w;
+    }
+
+    /**
+     * The shared point where cell {@code i}'s water crosses into its neighbour {@code j}, in {@code i}'s frame: where
+     * the line between their routing points crosses the shared edge (kept off the corners), or the shared corner for
+     * diagonal neighbours. Both cells compute it from the same two points, so the stream is continuous.
+     */
+    private double[] outletPoint(int i, int j) {
+        int ix = i % width, iz = i / width, jx = j % width, jz = j / width;
+        int dx = jx - ix, dz = jz - iz;
+        if (wrapX && Math.abs(dx) > 1) dx = -Integer.signum(dx);
+        double x0 = minX + ix * cellX, z0 = minZ + iz * cellZ;
+        double ax = pointX[i], az = pointZ[i], bx = wrapX ? unwrap(pointX[j], ax) : pointX[j], bz = pointZ[j];
+        double ex = x0 + (dx > 0 ? cellX : 0), ez = z0 + (dz > 0 ? cellZ : 0);
+        if (dx != 0 && dz != 0) return new double[]{ex, ez};
+        if (dx != 0) {
+            double t = (ex - ax) / (bx - ax);
+            return new double[]{ex, Math.clamp(az + t * (bz - az), z0 + 0.15 * cellZ, z0 + 0.85 * cellZ)};
+        }
+        double t = (ez - az) / (bz - az);
+        return new double[]{Math.clamp(ax + t * (bx - ax), x0 + 0.15 * cellX, x0 + 0.85 * cellX), ez};
+    }
+
+    private LocalDrainage localTile(int cx, int cz) {
+        int i = cz * width + cx;
+        if (!localEligible(i)) return LocalDrainage.NONE;
+        double x0 = minX + cx * cellX, z0 = minZ + cz * cellZ, centreX = x0 + cellX / 2;
+        int j = downstream[i];
+        LocalDrainage.Port outlet;
+        if (localEligible(j)) {
+            double[] at = outletPoint(i, j);
+            outlet = new LocalDrainage.Port(at[0], at[1], portLevel(at[0], at[1]), 0);
+        } else {
+            // the next cell holds a river, lake or sea: run on to it
+            double tx = wrapX ? unwrap(pointX[j], centreX) : pointX[j], tz = pointZ[j], level;
+            if (isRiver(j)) {
+                RiverCourse.Hit hit = courses[j].nearest(wrapX ? unwrap(centreX, pointX[j]) : centreX, z0 + cellZ / 2, Double.MAX_VALUE);
+                double t = hit == null ? 0 : hit.t();
+                double[] at = courses[j].point(t);
+                tx = wrapX ? unwrap(at[0], centreX) : at[0];
+                tz = at[1];
+                level = TerrainNoise.lerp(t, riverSurface(j), riverSurface(downstream[j]));
+            } else if (!Double.isNaN(lakeLevel[j])) {
+                level = lakeLevel[j];
+            } else if (ocean[j]) {
+                level = seaLevel - 1;
+            } else {
+                level = portLevel(tx, tz);
+            }
+            outlet = new LocalDrainage.Port(tx, tz, level, 0);
+        }
+        java.util.List<LocalDrainage.Port> inflows = new java.util.ArrayList<>();
+        int[] near = new int[8];
+        int count = neighbours(i, near);
+        double cellArea = cellX * cellZ;
+        for (int q = 0; q < count; q++) {
+            int k = near[q];
+            if (downstream[k] != i || !localEligible(k) || localHasWater(k % width, k / width)) continue;
+            double[] at = outletPoint(k, i);
+            double px = wrapX ? unwrap(at[0], centreX) : at[0];
+            inflows.add(new LocalDrainage.Port(px, at[1], portLevel(at[0], at[1]), flow[k] * cellArea));
+        }
+        boolean wet = humidity.applyAsDouble(pointX[i], pointZ[i]) > 0.22;
+        return LocalDrainage.build(x0, z0, cellX, cellZ, (x, z) -> localHeight.applyAsDouble(wrapX ? canonical(x) : x, z),
+                localSinks.get(cx, 0, cz), outlet, inflows, rain[i], wet, localSeed(cx, cz));
+    }
+
+    /** Level of a stream at a shared outlet: the same for both cells, a little below the ground there. */
+    private double portLevel(double x, double z) {
+        return localHeight.applyAsDouble(wrapX ? canonical(x) : x, z) - 1.5;
+    }
+
+    /** Local streams of the cell around a column and its neighbours (streams run on into the next cell). */
+    private Column localChannels(double x, double z, double height) {
+        int cx = (int) Math.floor((x - minX) / cellX), cz = (int) Math.floor((z - minZ) / cellZ);
+        double carved = height, water = Double.NEGATIVE_INFINITY;
+        for (int dz = -1; dz <= 1; dz++) {
+            int gz = cz + dz;
+            if (gz < 0 || gz >= this.height) continue;
+            for (int dx = -1; dx <= 1; dx++) {
+                int gx = cx + dx;
+                if (gx < 0 || gx >= width) {
+                    if (!wrapX) continue;
+                    gx = Math.floorMod(gx, width);
+                }
+                LocalDrainage tile = localTiles.get(gx, 0, gz);
+                if (tile == LocalDrainage.NONE) continue;
+                double qx = wrapX ? unwrap(x, minX + (gx + 0.5) * cellX) : x;
+                Column c = tile.carve(qx, z, height);
+                carved = Math.min(carved, c.height());
+                water = Math.max(water, c.waterLevel());
+            }
+        }
+        return new Column(carved, water);
+    }
+
+    /** Diagnostics: number of stream branches in a cell's local drainage (0 where it has none). */
+    public int localStreamBranches(double x, double z) {
+        if (!localStreams) return 0;
+        int cx = Math.floorMod((int) Math.floor((x - minX) / cellX), width), cz = (int) Math.floor((z - minZ) / cellZ);
+        return cz < 0 || cz >= height ? 0 : localTiles.get(cx, 0, cz).branchCount();
+    }
+
+
     public int routingCells() { return width * height; }
     public double routingCellSize() { return Math.max(cellX, cellZ); }
 
@@ -552,11 +703,24 @@ public final class Hydrology {
 
     /** Applies paleo-lake plains, river and flood carving, and sea/lake/river water to a column. */
     public Column column(double x, double z, double terrainHeight) {
+        return column(x, z, terrainHeight, true);
+    }
+
+    /**
+     * @param withLocalStreams whether to include headwater streams (revision 3+); coarse samplers such as distant
+     *                         terrain leave them out, since they are only a few blocks wide
+     */
+    public Column column(double x, double z, double terrainHeight, boolean withLocalStreams) {
         GridSample g = gridSample(x, z);
         double height = shores(g, paleoPlain(g, terrainHeight));
         double[] carved = carveChannels(x, z, height);
         height = carved[0];
         double water = carved[1];
+        if (localStreams && withLocalStreams) {
+            Column local = localChannels(x, z, height);
+            height = local.height();
+            water = Math.max(water, local.waterLevel());
+        }
 
         // sea and lakes: low ground on the water side of their shorelines (the 0.5 contour of the cell weights)
         if (height < seaLevel - 1 && g.oceanWeight >= 0.5) water = Math.max(water, seaLevel - 1);

@@ -4,6 +4,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.github.claraworlddom.serilis.Serilis;
 import net.github.claraworlddom.serilis.common.world.SLChunkGenerator;
+import net.github.claraworlddom.serilis.common.world.geology.MagmaComposition;
+import net.github.claraworlddom.serilis.common.world.tectonic.TerrainSections;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -34,7 +36,14 @@ public final class MaterialColours {
 
     /** Opaque ARGB colour of a packed terrain material. */
     public static int material(int material) {
-        return MATERIAL_COLOURS.computeIfAbsent(material, m -> block(SLChunkGenerator.materialBlock(m)));
+        return MATERIAL_COLOURS.computeIfAbsent(material, m -> {
+            // molten rock glows the colour of its heat (its texture is grey, tinted in the world)
+            if (TerrainSections.Material.kind(m) == TerrainSections.Material.MOLTEN) {
+                int variant = TerrainSections.Material.variant(m);
+                return ARGB.opaque(MagmaComposition.ofVariant(variant).colour(MagmaComposition.heatOfVariant(variant)));
+            }
+            return block(SLChunkGenerator.materialBlock(m));
+        });
     }
 
     /** Opaque ARGB colour of a block as seen on a map. */

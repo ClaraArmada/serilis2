@@ -169,6 +169,9 @@ public final class LodManager {
     public static void onLogout() {
         reset();
         PARAMS.clear();
+        synchronized (CLIENT_TERRAIN) {
+            CLIENT_TERRAIN.clear();
+        }
     }
 
     private void close() {
@@ -226,10 +229,37 @@ public final class LodManager {
             samplerRequested = false; // not (yet) told: distant terrain shows only seen chunks meanwhile
             return null;
         }
-        TectonicTerrain terrain = new TectonicTerrain(params.terrainSeed(), params.seaLevel(), params.shape(), params.verticalScale(), params.erosionStrength(), 1, params.generationRevision());
+        TectonicTerrain terrain = new TectonicTerrain(params.terrainSeed(), params.seaLevel(), params.shape(), params.verticalScale(), params.erosionStrength(), 1, params.generationRevision(), params.period());
         TerrainSections sections = new TerrainSections(terrain, new ClimateModel(terrain, params.seaLevel()), params.seaLevel());
         return sampler = new TerrainLodSampler(sections, palette::terrainMaterial);
     }
+
+    /**
+     * The terrain of the dimension the client is in, for client-side tools (the debug map): the server's own in single
+     * player, else built from the settings the server shared (null if it shares none).
+     */
+    public static @Nullable TerrainSections clientTerrain(net.minecraft.client.multiplayer.ClientLevel level) {
+        var server = Minecraft.getInstance().getSingleplayerServer();
+        if (server != null) {
+            ServerLevel serverLevel = server.getLevel(level.dimension());
+            if (serverLevel != null && serverLevel.getChunkSource().getGenerator() instanceof SLChunkGenerator generator) {
+                return generator.terrainSections(serverLevel.getChunkSource().randomState());
+            }
+            return null;
+        }
+        TerrainParamsPayload params = PARAMS.get(level.dimension().identifier());
+        if (params == null) return null;
+        // built once per set of settings (building the river routing takes seconds)
+        synchronized (CLIENT_TERRAIN) {
+            return CLIENT_TERRAIN.computeIfAbsent(params, p -> {
+                TectonicTerrain terrain = new TectonicTerrain(p.terrainSeed(), p.seaLevel(), p.shape(), p.verticalScale(),
+                        p.erosionStrength(), 1, p.generationRevision(), p.period());
+                return new TerrainSections(terrain, new ClimateModel(terrain, p.seaLevel()), p.seaLevel());
+            });
+        }
+    }
+
+    private static final Map<TerrainParamsPayload, TerrainSections> CLIENT_TERRAIN = new java.util.HashMap<>();
 
     // ---------------------------------------------------------------- canonical positions
 
@@ -545,6 +575,21 @@ public final class LodManager {
             nativeDepthView = RenderSystem.getDevice().createTextureView(nativeDepth);
         }
         RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(source,nativeDepth,0,0,0,0,0,width,height);
+    }
+
+    /**
+     * Whether the camera is inside solid blocks (a spectator passing through rock) or below the ground. Native chunks
+     * then leave pixels empty that are not gaps (their faces seen from behind are culled), and the depth handover would
+     * fill them with distant terrain (cross-sections of the surface): the section mask decides instead.
+     */
+    private static boolean cameraBuried(CameraRenderState camera) {
+        var level = Minecraft.getInstance().level;
+        if (level == null) return false;
+        net.minecraft.core.BlockPos at = net.minecraft.core.BlockPos.containing(camera.pos);
+        var state = level.getBlockState(at);
+        if (!state.isAir() && state.getFluidState().isEmpty() && state.isSolidRender()) return true;
+        int surface = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, at.getX(), at.getZ());
+        return camera.pos.y < surface - 2;
     }
 
     /** Draws after native opaque geometry, before native water, using the current terrain/underwater fog. */
@@ -872,7 +917,7 @@ public final class LodManager {
             for (float f : matrix) ubo.putFloat(f);
             ubo.putInt(maskOriginX).putInt(maskOriginZ).putInt(maskSize).putInt(maskMinSectionY);
             ubo.putFloat(textureEnd * 0.6f).putFloat(textureEnd).putFloat(SerilisClientConfig.lodWaterOpacity())
-                    .putFloat(SerilisClientConfig.lodDepthHandover() ? 1 : 0);
+                    .putFloat(SerilisClientConfig.lodDepthHandover() && !cameraBuried(camera) ? 1 : 0);
             ubo.putFloat(SerilisClientConfig.lodTexturedWater() ? 1 : 0)
                     .putFloat(SerilisClientConfig.lodWaterAbsorption() ? SerilisClientConfig.lodWaterClarity() : 0)
                     .putFloat(palette.waterAlpha()).putFloat(0);

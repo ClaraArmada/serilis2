@@ -28,9 +28,26 @@ Legend: 🟢 small · 🟡 medium · 🔴 large / research
 - 🟢 **Surface feature tuning.** Beaches, climate-selected soils, bare cliffs and graded water beds are implemented;
   cliff-foot debris, sheltered sediment pockets and dry-basin salt crusts now use landform/hydrology context. Tune
   their proportions against real places and inspect the coarse/fine distant-terrain transition.
-- 🟢 **Ice over time.** Ice thickness follows temperature only; let it grow and shrink with seasons once those exist.
+- 🟢 **Ice over time at generation.** In the running world ice now freezes, thickens and melts with the seasons
+  ([temperature](docs/temperature.md), 2026-12-03); generation still places it from the annual mean.
 - 🟢 **Firn texture** is a placeholder.
 - 🟢 **Fracture zones** across mid-ocean ridges (transform offsets), and trench segmentation by transform faults.
+  Since revision 11 the abyssal-hill fabric exists on spherical worlds, aligned to a fixed axis per plate; real hills
+  follow the ridge segments and fracture zones should offset them every 50–100 km.
+- 🟡 **Earth-scale coastal ramp (hydrology).** The routing grid has at most 2^19 cells, about 39 km on an Earth-sized
+  planet. Low ground on the land side of a coarse shoreline is lifted towards sea level across half a cell, so ~20 km
+  wide sea-level flats remain. Where the coarse grid sees land, ground below sea level stays dry: 2.5% of the land
+  on an Earth-sized planet in revision 10, 2.8% in 11 (`EarthGeo relief` counts it), e.g. a 20 km dry basin 10 blocks
+  below sea level at −150516, 868663 (seed 5357740972244755353); near the sea these would really be lagoons and
+  drowned valleys, inland lakes or (in deserts) dry depressions. Shallow shelves can still carry island clusters where
+  the broad surface sits at sea level. Needs a finer coastal mask on large planets (e.g. a second, local
+  ocean-connectivity level near coarse shorelines) rather than the half-cell ramp.
+- 🟢 **Earth-scale local relief audit.** Revision 11 fills 1–270 km with regional relief; other local terms are still
+  sized for the reference planet: sea-floor roughness (90 blocks), worn upland ridges (650), plateau terrace steps,
+  hill amplitudes and the erosion filter's 640-block gullies, whose flow direction comes from the very smooth broad
+  surface. Compare an Earth-sized world's slope and relief statistics with real DEMs (SRTM/GEBCO) per wavelength.
+- 🟢 **Barren-world ground variety.** A barren world's regolith is one material per rock and humidity class, so a
+  province-sized plain is uniformly sand or gravel; add outcrops, lag gravels, desert pavement and wind-sorted sand.
 - 🟡 **Geology shape follow-ups.** Finite plutons now have lobed roofs/floors, contact baking and patchy arc-related
   copper stockworks. Older chemical sedimentary packages carry chert/iron beds; preserved peat horizons pinch and
   split, with coal/anthracite/graphite rank. Basement complexes contain finite older mafic/metasedimentary bodies and
@@ -54,13 +71,20 @@ Static climate tuning belongs here; the evolving atmosphere and cloud renderer a
 [Planetary clouds and meteorology](#planetary-clouds-and-meteorology-planned), with PMWeather and PMWeatherCM1 as the
 primary references.
 
-- 🟡 **Dynamic wind.** Wind is static per 128-block cell; add slow variation over time (gusts, weather fronts).
-- 🟡 **Seasons.** Shift the circulation bands and temperatures with the time of year.
-- 🟢 **Wind affects more than players** — items, particles, projectiles, boats, flying mobs.
+- 🟡 **Dynamic wind.** The climate's wind is static per 128-block cell; the [planetary weather](docs/weather.md) adds
+  moving lows' winds on top (2026-12-03). Still to add: gusts, shelter, height-dependent wind.
+- 🟡 **Seasons.** Temperatures follow the season and the day ([temperature](docs/temperature.md), 2026-12-03); still
+  shift the circulation bands, humidity and wind with the time of year.
+- 🟡 **Temperature, next**: (done 2026-12-03, see [weather](docs/weather.md): rain or snow drawn on the client by the
+  model, local cloud and rain from the planetary weather rather than one rain state); magma blocks boiling water; the heat field refreshing
+  its surroundings as the seasons turn; frozen ground (permafrost thaw, frost heave); snowpack from generation melting
+  in temperate summers; sea ice drifting; ocean currents carrying heat (see below).
 - 🟡 **Ocean currents** for better coastal temperatures (warm western boundary currents, cold upwelling).
 - 🟢 **Better humidity transport.** The upwind trace is a fixed 7 km; scale it with wind speed and continent size.
 - 🟢 **Rivers into the climate:** evaporation from rivers/lakes, wetter river valleys.
-- 🟢 **Wind push tuning** — strength, ground factor, sheltering (currently "can see the sky").
+- 🟢 **Wind push tuning** — strength and ground factor (sheltering is done: [wind](docs/wind.md)). Wind next: a
+  deflected direction (funnelling between buildings, lee eddies, speed-up over crests); particles far from the player
+  still use the player's 128-block wind cell.
 
 ### World shape
 - 🟡 **Generator revisions — implemented for mountain-width scaling.** New Terran presets save revision 1; absent
@@ -161,6 +185,10 @@ or evidence of a performance gain in Serilis. They supplement the optimization r
   a full-resolution planetary voxel volume and a frame-rate promise are not prerequisites for adapting useful ideas.
 
 ### Toward real cubic chunks
+**Frozen (2026-11-23):** the opt-in cube paths stay behind their flags; only bug fixes until the terrain, geology
+and water priorities need more height. Native 3D tickets and unbounded lighting are research-sized and nothing in
+the current priorities depends on them, while every new experimental path multiplies the combinations to qualify.
+
 Terrain generation and the client render window operate on 16³ sections. Opt-in deferred cube residency, disk reads
 and vertical block streaming now run through the bounded column interface. Horizontal tickets, column headers,
 entity storage and lighting still depend on finite world height; this is not native unbounded cubic chunks.
@@ -514,18 +542,27 @@ not completion. Reference choices, bounded check commands and remaining limitati
   Use the 21-image mountain set to distinguish continuous/branching belts, parallel folded ridges, separated
   fault-block ranges/basins, volcanic plateaus and glaciated coastal uplands. Compare neutral relief before materials
   at belt, massif and local scales. Uncalibrated screenshots do not provide numerical Earth-scale slope/spacing gates.
+- **Revision 3 in play:** walk fold belts, fault-block flanks and range crests with the geology probe's "Built by"
+  line; check headwater streams for continuity, banks and joins with rivers, lakes and the sea, and how they end at
+  the distant-terrain boundary (distant terrain leaves them out). Offline scenes and tests do not replace this.
 - **Large worlds:** qualify precision, wrapping, generation latency, local river character, distant terrain and
   save/reload through actual play at larger widths and alternate projections. Sizes beyond the bounded checks remain
   experimental even when their codec round trip passes. No full Earth-size world has been generated or certified.
 
 #### Remaining implementation extensions
-- Coherent regional mountain spines/structural fabric, bends and junctions, linked to deformation and independent
-  headwater catchments. The current dominant local ridged-noise field plus a weaker plate-edge grain does not build
-  that network. Couple folded/tilted geology to relief and preserve justified fold closures, sharp fronts and wide
-  basins; add family-scale organisation beyond the current hill wavelength/amplitude recipes. See the mountain
-  reference comparison matrix for distinct targets rather than applying one alpine shape everywhere.
-- Independent basin routing away from coarse rivers, cross-tile catchment reconciliation, and physically scaled
-  upstream area through the full drainage hierarchy. The new rooted tributaries cover only local river windows.
+- Coherent regional mountain spines/structural fabric — **first pass implemented in generator revision 3** (see
+  Done, 2026-11-23): a continuous crest spine, foreland and retro-arc fold-and-thrust belts with plunging, en-echelon
+  anticlines whose strata fold with the relief, flexural foreland basins, and tilted fault-block ranges on continental
+  rift flanks; belts vary along strike. Still open: range bends and junctions organised as a network, spines that
+  branch and step, transpressional relief on transforms, volcanic plateaus, and family-scale organisation beyond the
+  hill recipes. Fold amplitudes are conservative first values (structure above 10 blocks covers about 3–12% of land
+  on three seeds); tune them against the mountain reference matrix in play.
+- Independent basin routing away from coarse rivers — **first pass implemented in revision 3**: every routing cell
+  without a river routes its own headwater streams on a 12×12 sub-grid, joined to neighbouring cells at shared
+  outlet points and levels, with rain-weighted upstream area carried through the hierarchy until the coarse rivers
+  take over. Still open: a cell draining into its own water does not feed the next cell; sub-grid pits on a shared
+  outlet can leave small level steps; Earth-size cells (~156 km) need a second, finer level; streams follow base
+  heights rather than the eroded gullies; distant terrain omits them.
 - Coastal arches, neck breaches/isolated stacks/stumps and structurally controlled collapse; a distant-terrain void
   representation for cliff openings. The current one-span distant columns cannot show through-caves or arch holes.
 - Area-averaged snow/material coverage at distant levels; sharing a fine mask alone does not resolve aliasing.
@@ -774,6 +811,209 @@ failure; add moving collapse bodies later, then connect them to large events.
   and network traffic with bounded scenes before enabling large collapses; reuse the event revision system to keep
   heightmaps, lighting, water and distant terrain consistent.
 
+### Volcanism (first pass done 2026-11-23; underground features paused after this)
+- Implemented in generator revision 5: see [volcanism](docs/volcanism.md) and Done. Reworked 2026-11-29: one molten
+  rock fluid with composition in its state and buckets that keep it; hydrothermal vents as places whose steam and water
+  follow permeable paths through the live world; plumbing at the volcano's scale (Yellowstone-like plume calderas,
+  Hawaii-like shields with rift zones and deep sill complexes, transcrustal mush columns); `/serilis find`, `Scenes find`
+  and the `Plumbing3D` block diagram.
+- 🟢 **In-game qualification**: molten rock rendering, buckets, cooling/quench, light and tick cost of large
+  chambers, the look of cones, calderas, vents, cenotes and springs; melt meeting water (pillows, hyaloclastite,
+  littoral bursts), the steam, bubbles and sounds round hot blocks in water (done 2026-12-03, not yet seen in game).
+- 🟢 Melt-water, next: pillows as rounded lobed shapes (not a full block), hyaloclastite palagonitising and
+  lithifying over time, lava deltas and bench collapses at ocean entries, laze as a real hazard (acid steam).
+- 🟡 **Eruptions and events (planned, not started)**: effusive flows from conduits and fissures, explosive eruptions,
+  ash fall, pyroclastic flows, gas, lahars, geyser eruptions; heat that changes over time instead of fixed steps.
+- 🟢 Molten rock data beyond named compositions (silica, volatiles as stack components that the world state rounds
+  to a few steps); hydrothermal paths that change the ground they pass through (alteration, sinter growth); thin dikes
+  sampled properly in `Plumbing3D`.
+- 🟢 Show lava lakes in distant terrain; travertine terraces on sloping hot springs; submarine cinder cones and
+  seamount vent fields; a sheeted-dike/magma-lens section under mid-ocean ridges.
+
+### Organisms and currents (next)
+- 🟢 **In-game qualification**: shaders, instanced draw and interpolation in a client; organisms at scale near players.
+- 🟡 **Ocean currents, for real** (the current field is a placeholder: smooth gyres, depth fade, tidal sloshing):
+  wind-driven surface circulation from the climate's winds (Ekman drift, western boundary currents), density-driven
+  flow from temperature and salinity (thermohaline overturning, upwelling and downwelling at coasts and fronts),
+  tides from basin geometry (amplified in bays and straits, tidal races), river plumes, and currents that carry
+  heat, nutrients, larvae and floating mats. Shared with the planned atmosphere and weather; a coarse cached field per
+  basin, sampled cheaply.
+- 🟡 **Dissolved nutrients**: dissolved organic matter, oxygen and plankton are done ([water chemistry](docs/water-chemistry.md),
+  2026-12-03): carried by the currents, fed by decay and waste, taken in passively by organisms. Still to do: nitrate,
+  phosphate and iron (plankton grows on an implicit background now), rivers carrying and bringing them, upwelling,
+  hydrogen sulfide in anoxic water, a day and night swing in production (the water temperature is now real:
+  [temperature](docs/temperature.md)).
+- 🟢 Organisms: senses of neighbours and direction (light, food gradients, chemotaxis) so networks can steer; predation;
+  recombination; natural seeding; pushing by players and entities; food bookkeeping saved with the world.
+- 🔴 **Nervous systems** (deferred: other priorities first). A fast spiking controller behind the same `MuscleControl`
+  interface, inspired by the ANS (grown from the genome, regional, local learning, value from the body) but cheap
+  enough for thousands of organisms. Bodies and muscles stay as they are; the gene network stays the slow, hormonal
+  layer. Design (2 December 2026):
+  - **Neuron**: leaky integrate-and-fire, a refractory period of 1-2 steps, optional adaptation (bursting). Two or
+    three dendritic branches per neuron, each passing its sum on only past its own threshold (coincidence detection,
+    a cheap stand-in for the ANS's NMDA plateaus). Two neural steps per game tick (40 a second, 25 ms each): fast
+    enough for swimming rhythms and a one-tick escape. Classes: sensory, motor, excitatory, inhibitory, pacemaker.
+  - **Sparse and event-driven**: work only where spikes are.
+    - Lazy leak: a neuron stores when it was last updated and decays from a table when input reaches it, so silent
+      neurons cost nothing.
+    - Pacemakers' next spike is computed exactly and kept in a timer wheel, not polled.
+    - Axonal delays in a ring buffer of 8 slots (delay = parts travelled, so long bodies get travelling waves).
+    - Lateral inhibition in pools (k-winners) and an energy cost per spike keep activity sparse.
+    - Organisms with no queued events and no sensor changed past a step are skipped (like the heat field's settled
+      cells); outside the detail range and in the regional model no neurons run at all.
+    - The circuit (CSR synapse arrays) is built once per genome and body and shared by clones, like `Organs.Anatomy`;
+      each organism keeps only its potentials, timers, traces and astrocyte state.
+    - Estimate to check: 1000 organisms × 100 neurons × 5% firing × 8 fan-out ≈ 4000 deliveries per step, well under a
+      millisecond per tick.
+  - **Limits**: 150 neurons and 50 astrocytes per organism by default, both config settings (with synapses per
+    organism); the genome's own size limits sit under them.
+  - **Genome** (indirect encoding, format -10): neuron classes (which parts: every segment, head, tail; single or
+    left-right pairs; ranges for threshold, leak, refractory, pacemaker period, drawn per neuron at birth, so no two
+    are identical, as in the ANS's gene distributions) and wiring rules (class to class, in the same part, the next,
+    the other side or all; probability, weight range, sign). Neurons = classes × parts. Every class and rule carries an
+    innovation ID, so crossover and distance work as for nodes and links.
+  - **Evolving from pre-neural organisms**: founders have no neurons. A mutation turns a gene-network link into the
+    first sensory-to-motor neuron pair; muscles it drives get neural limits (contraction in about 2 ticks instead of
+    60, long-range, in step). Nervous tissue is an organ (volume, upkeep per neuron, energy per spike) and takes
+    damage like the rest; a damaged network misfires.
+  - **Inputs and outputs**: per-part senses (touch, flow, chemicals, prey, later light), joint angle (proprioception).
+    - **Hormones**: the nervous system sees every gene-network node at once, all of them broadcast like hormones in
+      the blood, with no wiring needed. The neural genes decide what each neuron class (and each astrocyte) responds
+      to and how: per class, receptor genes give a sensitivity to each node (none for most) and its effect (gain,
+      threshold shift, plasticity rate, pacemaker period), so hunger can make feeding circuits easier to fire in one
+      lineage and leave them alone in another. Receptors arise, are copied and lost by mutation, with innovation IDs.
+    - **Links from the gene network** to the nervous system then don't choose who hears a node. Maybe they only set
+      how much: a bias on the quantity of a hormone reaching the nervous system (its dose, or how much nervous tissue
+      it grows), to be decided when this is built.
+    - Out: joint excitation and cilia, and drive into gene-network nodes (feed, engulf, turn).
+  - **Plasticity, genetic and varying**: how, how much and where each circuit learns is inherited and mutates, from
+    none to a lot: per wiring rule a learning rate, an eligibility trace's time constant, a sign (Hebbian or
+    anti-Hebbian) and which value signal gates it; per class ranges for short-term depression and facilitation,
+    drawn per synapse. The kinds:
+    - short-term depression (habituation) and facilitation, nearly free;
+    - learning from consequences: an eligibility trace per synapse (updated only on spikes) turned into weight change
+      by value signals the body makes, never injected (food reaching the gut, damage felt as pain, energy rising);
+    - learned weights die with the organism; the capacity to learn is what's inherited (Baldwin effect). Learning has
+      a cost (upkeep per plastic synapse), so lineages in stable worlds can lose it.
+  - **Astrocytes** (an analogue, computational and metabolic; untested in the ANS, an experiment here): each covers a territory
+    of synapses (a part or a class pair, by gene) and integrates their activity slowly (a calcium-like level, time
+    constant of seconds). Past its threshold it releases into its territory, by gene: a gain change on those synapses
+    (slow working memory: a recent burst keeps a circuit primed), a gate on their plasticity (learning only where
+    there's been sustained activity), or a homeostatic pull (quieting runaway regions). Neighbouring astrocytes share
+    their level (gap-junction waves), so a slow state can spread along the body. About 50 cheap updates per tick per
+    organism; also cost energy. Watch: whether they evolve at all, and what for (persistence, mode switching between
+    roaming and feeding).
+  - **Energy per neuron**: every neuron has its own small energy store. Spikes draw on it (and plastic synapses' upkeep);
+    a neuron running low fires less readily (its threshold rises) and an empty one can't fire until it refills, so
+    a circuit that fires too much tires itself out, and quiet, efficient wiring is favoured.
+    - **Refilling**: the organism's energy (through the nutrient supply its part gets: diffusion, hearts) reaches
+      neurons slowly on its own. Astrocytes carry it faster and choose where (an analogue of the lactate shuttle):
+      each splits what it draws among the neurons of its territory by gene (to the most active, to chosen classes such
+      as the escape fibre, or evenly) and can draw harder when the hormones say so (hunger, damage). That gives the
+      nervous system priorities: the circuits that matter stay supplied when energy is short, the rest dim first.
+    - **Pressure**: a well-supplied territory costs the organism more; starving organisms lose behaviour gradually,
+      the least protected circuits first; neurons outside any astrocyte's territory run on the slow trickle only.
+    - **Cost**: refilling is lazy (worked out from the time since the neuron's last update, like the leak), so a
+      silent neuron still costs nothing to simulate.
+  - **Expected behaviours**: withdrawal reflex; escape by one giant fibre (whole-body contraction in step); swimming
+    by pacemaker-driven waves; steering by comparing left and right (chemotaxis, towards prey); prey strike;
+    habituation; associating a smell with food; holding a state (astrocytes).
+  - **Order**: (1) `NeuralControl`, genome format, the first-neuron mutation, short-term plasticity, energy per neuron
+    (slow refill only); tests (a reflex, a rhythm, an idle organism costing nothing, a 1000-organism profile).
+    (2) Segmental and left-right copying of rules, bilateral senses. (3) Neuromodulators and learning from
+    consequences. (4) Astrocytes, with energy distribution. (5) Inspector: spike raster, the circuit drawn on the body,
+    astrocyte levels, neurons' energy.
+  - Later: the full ANS for a few organisms near the player.
+- **Early animals (Dickinsonia, sponges, jellyfish and the rest of the Ediacaran)** (plan of 3 December 2026). What
+  organisms showed by then, and its analogues: cubes that start small and fast and end up immobile; two- and
+  three-part tadpole-, fish- and worm-like bodies; two-part bodies with mollusc- or worm-like strategies (their
+  muscles hard to read, cilia still doing most of the moving); floating cubes at the surface, fast colonisers; cubes
+  that hug coasts and corners (a bug, fixed 3 December 2026: the placeholder currents ran into land; see Done); cubes
+  that slowly drift. Building blocks, in order of payoff:
+  - 🟡 **Life stages**: already emergent (small, fast young and slow, current-resistant adults, through development
+    tied to network nodes). Loosened 3 December 2026: parts can start from nothing and appear as the organism grows,
+    units are added with size, and the body graph holds 12 nodes and 16 connections (was 8 and 10). Next: a real
+    change of body (larva to adult, polyp to medusa) triggered by a sensed condition; more network nodes where they pay
+    (`organismHiddenNodes`).
+  - 🟢 **Attachment** (sessile for life or for a while, holding on against currents): done 3 December 2026 (see Done).
+    Next: attaching to walls and other organisms, not only the floor; cementing for life (a holdfast that can't let go).
+  - 🟡 **Food in the water and on the floor**: suspended plankton and marine snow, dissolved organic matter, sea-floor
+    microbial mats grazed bare and regrowing: done 3 December 2026 (see Done). Next: a pumping organ (choanocyte
+    chambers) taking room in the body, instead of the filter trait; mats grazed bare shown on the block.
+  - 🟡 **Tissue**: water content (jelly) and mineral skeletons done 3 December 2026 (see Done); oxygen through the
+    skin done 3 December 2026 (see Done; a cuticle slows water loss and oxygen uptake). Skin covers (shell, spines,
+    mucus, cilia, symbionts competing for each surface), endoskeleton kinds, mouths, teeth, jaws and breakable joints
+    done 3 December 2026 (see Done). Gills next; skin colour (camouflage, warning colours) later.
+  - 🟢 **Repeated units** cheaper than parts, glide (offset) symmetry, growth by adding units: done 3 December 2026.
+  - 🟢 **Hydrostatic muscles** (flexing and stretching at constant volume, peristaltic crawling): done 3 December 2026.
+  - 🟢 **Feeding through the body surface** with no mouth: done 3 December 2026 (see Done).
+  - 🟡 **Nervous systems** (see above): for jellyfish's bells and fast muscles. Later.
+  - 🟡 **Defences**: stinging cells and venom, toxins, spicules, toughness. Later.
+  - 🟢 **Dormancy and budding**: resting buds (gemmules), budding, strobilation. Later.
+  - Nothing here should be specific to the three: fronds (rangeomorphs, Charnia), triradial Tribrachidium,
+    segmented Spriggina, grazing Kimberella, the mineralised tubes of Cloudina and cups of Namacalathus must stay
+    reachable.
+- 🟡 **Beyond animals: cell profiles** (plan of 3 December 2026; the building blocks and nucleation done the same day,
+  see Done). Many multicellular lineages fit neither plants, fungi
+  nor animals. Each lineage gets a cell profile, fixed for now (later emergent or partly so):
+  - **Energy (trophic mode)**: phototrophy (light; needs surface, suits low mobility), osmotrophy / external digestion
+    (enzymes into detritus and corpses, absorbing what dissolves: fungi and vendobionts), phagotrophy / internal
+    digestion (whole particles and chunks: animals), chemotrophy (chemical gradients, vents, polymetallic nodules).
+  - **Cell wall**: flexible membrane (muscles, stretching and cilia; fast, mobile, dries out) or rigid turgor wall
+    (no contraction; load-bearing, resists currents, loses water slowly on land).
+  - **Growth**: determinate (towards a body plan: animals) or indeterminate, modular (adds units with the nutrients
+    it gets: plants, mycelial mats, fractal Ediacaran fronds).
+  - **Nucleation**: multicellular organisms arise from the world, not from nothing: where microbial mats are dense and
+    oxygen and nutrients pass a threshold, a small chance of a colonial cluster (2-4 identical nodes) with a random
+    profile; most combinations fail at once (a rigid wall with no light or absorbing starves; a soft phototroph is
+    eaten or swept away), the viable ones (a soft osmotroph on detritus, a rigid phototroph anchored in shallow lit
+    water) reproduce and diverge. Done 3 December 2026 (see Done): profiles fixed per lineage, nucleation on mats in
+    the Early Ediacaran. Next: profiles partly emergent (mixotrophs, a wall that can soften), plants and fungi as
+    organisms (the regional model reads profiles since the fixes of the same day, see Done).
+  - Plants don't evolve yet; fungi are the most complex and come last.
+  - Kinds of life done 3 December 2026 (see Done): macroalgae, sponges, choanoflagellate colonies, slime moulds and
+    lichens as evolving organisms with kind-gated traits, arising by period and place. Next: 🟡 true aggregation of
+    amoebae into a slug (Dictyostelium) rather than a lone plasmodium fruiting; 🟢 alternation of generations for
+    algae; 🟢 wind-borne spores and dew for lichens; 🟡 leaf litter and rotting wood as slime mould and fungus food;
+    🟡 the regional model knowing land (lichens and slime moulds abstracted and brought back on land); 🟢 sponge
+    gemmules and larvae; 🟢 land plants (mosses, then vascular plants) as organisms.
+- 🟡 **Environmental gradients for organisms**: depth, light, salinity and (once it is simulated) temperature, each
+  favouring different traits, as sensors and as costs (light for algal symbionts, salinity for osmoregulation,
+  temperature for metabolism). With the food trade-offs, different regions would select for different optima.
+- 🟡 **Isolation**: separate pools, island chains and slow currents between regions limit mixing; with sex and the
+  compatibility threshold, isolation turns divergence into species. Mostly a matter of where organisms are seeded and
+  how currents connect basins (the real ocean model).
+- 🟡 **Disturbance and variability**: seasons, storms, sea-level changes; variable environments keep any single genome
+  from staying optimal and reward higher mutation rates.
+- 🟢 Predation, next: prey defences (size, toughness, toxins, fleeing on contact), kin recognition, and with neurons
+  real hunting.
+- 🟢 Heat field, next: flat arrays per region instead of hash maps (the shared field costs about four times the old
+  demo per member), coarse regions for uniform blocks, GPU diffusion; heat in the surroundings themselves (air and
+  water warming and carrying heat with the currents, rock heated by intrusions) instead of fixed reservoirs; freshly
+  frozen rock keeping its heat; boiling and steam where melt meets water; saving the field's exact temperatures
+  (block states keep only steps).
+- 🟡 **Defences**: damage and repair exist now (per part, muscle, organ and network); next are defences (tough or
+  spiny parts, toxins) that predation damages rather than ends outright, and a part's condition (raised by resorbing
+  it) weakening them; other trade-offs will follow as mechanisms are added (parasites, disease).
+- 🟡 **Regions, next**: measure each region's food budget from its real producers (plants, mats, floating algae and
+  detritus counted when its chunks load) and calibrate the world's production rates against them, as the fitness
+  rules are calibrated against detailed runs; read salinity (osmoregulation) and, once simulated, temperature in the
+  fitness; armour once defences exist; abstract gametes and sexual compatibility between regions; a coarser model
+  for very distant regions (per basin) if many regions get expensive.
+- 🟢 Organs, next: vessels (a heart's reach falling with distance, so circulation layout matters); gills and
+  respiration (oxygen as a second delivered resource); organs drawn in the inspector's body view.
+- 🟢 Jointed bodies: touch over a part's faces rather than its centre; a per-organism (not per-plan) calibration for
+  the simplified model; client checks of part poses; contacts between organisms; developing sizes for one-part bodies.
+- 🟢 Reproduction: drawing gametes on clients; saving them; mate choice and sperm competition; internal
+  fertilisation and brooding (later, with bodies that can); fitness-aware recombination (NEAT keeps the fitter
+  parent's disjoint genes; here the egg's are kept).
+- 🟢 Fungi beyond mould: mushrooms, fungal mats on land (lichens on bare rock done 3 December 2026; osmotrophs evolve
+  hyphae and decomposing enzymes: see Done).
+- 🟢 Detritus carried by currents and turbidity flows; oil and coal from buried black shale and peat (buried
+  detritus compacting into black shale, mudstone, limestone and peat is done: see Done, 3 December 2026).
+- 🟢 Mats and stromatolites, next: living stromatolites growing (a layer a long while), mats on ceilings and overhangs,
+  flow (currents) as a condition for wall mats, grazers stripping mats, generation placing wall mats on cliffs.
+
 ### Super events
 - 🔴 **Sparse persistent event descriptions**: prototype a spatially indexed journal of event IDs, bounds, parameters
   and ordering for the crater test. Query only intersecting events during generation and distant-terrain sampling;
@@ -801,9 +1041,15 @@ addon's engine source. Distinguish offline/replayed scenarios from a live solver
 [CM1 itself](https://www2.mmm.ucar.edu/people/bryan/cm1/) is a research model for processes such as thunderstorms,
 not an existing whole-planet weather engine to run unchanged inside the game.
 
-**Current implementation:** static terrain-derived temperature, humidity and wind (`ClimateModel`), plus the Wind
-effect. Vanilla clouds are disabled for Terran pending their replacement. The dynamic planetary atmosphere, evolving
-clouds and storm systems below are not implemented or validated. This is later work after the terrain/geology, water
+**Current implementation (first prototype, 2026-12-03, see [weather](docs/weather.md)):** vanilla weather is gone
+from Serilis worlds. One coarse planetary grid (cells of ~256 blocks, capped at 256 × 128) carries vapour, cloud water,
+a temperature anomaly and pressure, moved by the climate's wind plus a pressure-driven, rotation-turned wind;
+evaporation, lifting (slopes, convergence, convection), condensation with a lapse-rate cloud base, Kessler rain-out
+with virga, rain shadows, seeded lows deepening and filling, fronts from the climate's temperature gradient, and
+afternoon convection with thunderstorms. It steps on a worker thread, saves with the level and moves through unloaded
+regions. Local rain, snow and sleet follow it and the temperature model; vanilla's weather questions (farmland, fire,
+getting wet, lightning) are answered from it; the client gets nearby cells and draws a raymarched 2.5D cloud layer.
+Validation against PMWeather/PMWeatherCM1 and real references, and everything marked planned below, remain. This is later work after the terrain/geology, water
 and supporting engine foundations, not a change to their current priority.
 
 **Supplementary visual/architecture reference:** the [2026-11-03 forest showcase](#forest-showcase-rendering-references-planned)
@@ -857,7 +1103,8 @@ or replace the shared atmospheric-state and storm-validation work below.
   structural stability, water and large-event systems later, with independent world settings for destructive effects.
   Establish convincing non-destructive everyday weather and storms before world-altering disasters.
 - 🟡 **Prototype order and pending validation:** first establish the shared atmospheric state and moving ordinary
-  cloud/precipitation fields; then volumetric rendering and terrain interaction; then organised storms, electrical
+  cloud/precipitation fields (first prototype done 2026-12-03: single-column cells, seeded lows, 2.5D raymarched
+  clouds; see [weather](docs/weather.md)); then volumetric rendering and terrain interaction; then organised storms, electrical
   weather and observation tools; finally destructive coupling. Compare fixed viewpoints/time sequences against
   PMWeather/PMWeatherCM1 and real cloud/storm references. Check a coastal breeze, mountain cloud/rain shadow, moving
   front, isolated thunderstorm and organised storm; include seam/pole crossings, unloaded regions, save/reload,
@@ -870,20 +1117,22 @@ or replace the shared atmospheric-state and storm-validation work below.
   Reforged's models.*
 
 ### Debug and tooling
-- 🟢 **Pinned reference scenes**: keep a small set of seed/coordinate/preset fixtures for a cliff coast, old mountain,
-  folded outcrop, river junction, dry basin and seam crossing. Record map/cross-section views and bounded timing/memory
-  samples so each terrain or geology change can be compared on the same places. Add small and large world-size cases;
-  run only the focused scenes needed for a change rather than generating whole worlds.
-- 🟢 **Explain a sampled column**: extend the geology probe or preview with optional layers for base relief, erosion,
-  hydrology carving, geological formation and surface caps. Show which stage changed a selected height/material, using
-  on-demand diagnostics rather than storing a full explanation for every column. Use this to distinguish terrain,
-  water and material bugs before tuning their parameters.
-- 🟡 **Temperature test**: a debug block that makes heat, one that removes it, and one that changes colour with its
-  temperature (a soft red-to-blue gradient) and passes heat to neighbouring blocks of the same type; all three
-  interact. Nothing else reacts to temperature yet: the point is to test heat simulation and its optimisation
-  (grouping, regions, GPU-based simulation). *Look at temperature mods (Tough As Nails, Cold Sweat, Thermoo) for
-  their models.*
+- 🟢 **Pinned reference scenes — implemented.** `docs/reference-scenes.tsv` pins twelve seed/coordinate scenes
+  (cliff coast, river mouth and junction, pond, snow chutes, range spine, two fold belts, fault blocks, the seam, a
+  small and a large planet); `tools/preview/diag/Scenes` renders exact maps, regional context, rock sections, timing
+  and checksums per scene and compares two runs. See [reference scenes](docs/reference-scenes.md). No dry basin
+  (playa) was found on the three scouted seeds; add one when a seed has it.
+- 🟢 **Explain a sampled column — implemented for heights.** `TectonicTerrain.explain` breaks a column into regions,
+  plate boundaries, structural relief, mountain relief, hills, terraces, glaciation, erosion, grid/detail and
+  hydrology, ending at the exact column. The geology probe's block info shows it as a "Built by" line, and
+  `Scenes explain` prints it offline. Still to add: which stage chose the surface material and cap.
+- 🟢 **Temperature test — first version done** (heater, cooler, conductor; sparse active set, a block cache, colour
+  steps; see [organisms](docs/organisms.md#temperature-test)). Still to try: grouping into regions, flat arrays, the
+  GPU. *Look at temperature mods (Tough As Nails, Cold Sweat, Thermoo) for their models.*
 - 🟢 **Debug minimap** shown by a command. *Look at Xaero's and JourneyMap for cheap map rendering.*
+- 🟢 **Debug map (M) follow-ups**: draw at physical pixels instead of GUI units (sharper, scale² more tiles); build a
+  coarser tile from four cached finer ones instead of rendering it; a cheaper climate path for far zooms (humidity's
+  upwind walk is most of a far tile's cost).
 
 ---
 
@@ -919,13 +1168,308 @@ or replace the shared atmospheric-state and storm-validation work below.
   and vanilla overrides (stone/cobblestone loot, cobblestone slab, stick). These are one of a kind, so templating them
   in `AssetGen` gains little.
 - 🟡 **More tests.** Unit tests cover terrain consistency, the seam, strata and wrap maths (`./gradlew test`); game tests
-  cover rock drops, cobblestone recipes and loose blocks (`./gradlew runGameTestServer`). Still to add: knapping,
-  wrapping on a real planet level (game tests run in a void world), the client mixins, and a perf regression check.
+  cover rock drops, cobblestone recipes and loose blocks (`./gradlew runGameTestServer`). A generation-cost check
+  (`./gradlew perfTest`) compares routing startup, chunk footprints, distant columns and sparse profiles with a
+  recorded baseline; it is machine-dependent, so it is not part of `test`. Still to add: knapping, wrapping on a real
+  planet level (game tests run in a void world) and the client mixins.
 - 🟢 **Prairie grass art.** Bluestem, grama, fescue and prairie grass have generated placeholder sprites (`GrassArt`).
 
 ---
 
 ## Done
+- 2026-12-03 — Water acidity: the carbonate system in the water chemistry (`docs/water-chemistry.md#carbonate-chemistry-ph-and-saturation-3-december-2026`,
+  `docs/organisms.md#acid-water-shells-and-skeletons-3-december-2026`; water format 2, format 1 loads). DIC and
+  carbonate alkalinity per cell, transported with the rest, give pH, pCO2 and the saturation of calcite and aragonite
+  (real constants: Lueker 2000, Millero 1979, Weiss 1974, Mucci 1983 with pressure). Air-sea CO2 exchange toward the
+  period's air (Cenozoic 280 µatm; Early Ediacaran 3,000 and Tonian 4,000 with far more alkaline, more supersaturated
+  seas), respiration and rotting add CO2, photosynthesis takes it, vents, hot springs and lava add CO2 and acid,
+  carbonate floors and loose shells buffer by dissolving, lit mats and stromatolites precipitate; cold, deep water is
+  corrosive (aragonite horizon near 1 km, calcite near 2.7 km today). Shells (calcite or aragonite by a new trait)
+  dissolve below Ω 1, losing armour, deterrence and support, and cost more to grow where barely saturated; organic
+  cuticles, mucus-covered and silica (sponge) skeletons are spared or slowed; bone and teeth (apatite) only suffer in
+  acid water, an acidotic body drawing on its bone's store; soft bodies pay for ion regulation outside pH 7-9.5;
+  corpses' shells dissolve or are laid on the floor. Stromatolites grow only in strongly supersaturated water,
+  carbonate detritus turns to limestone only where calcite is saturated. Probe and `/serilis water` show pH and Ω;
+  `waterAcidity` config. Not done: a map overlay (needs a packet), borate alkalinity, nutrients' alkalinity, rivers.
+- 2026-12-03 — Organisms: skin, skeletons, mouths and breakable joints (`docs/organisms.md#skin-skeletons-mouths-and-joints-3-december-2026`;
+  genome format -12, older genomes load with founders' skin, an outer skeleton as a shell, inner mineral as solid bone).
+  Each part's outer surface and sole are shared among bare skin, cilia, shell, spines, mucus and photosynthetic
+  symbionts (genetic weights, fractions summing to 1), with real effects: gas and dissolved food through what is
+  permeable, cilia thrust and pumping by their area, shell armour, support, joint limits, weight and drying
+  resistance, spines deterring and wounding predators, mucus catching particles and gripping, symbionts feeding in the
+  light. Endoskeletons of six kinds (hydrostatic, cartilage, bone, hollow, marrow, spongy) with their mass, stiffness,
+  strength, cost and side roles (marrow fat and blood, a mineral store drawn on when starving that weakens the joints).
+  A lineage toolkit gates mutation: cartilage after a hydrostatic skeleton, bone after cartilage and mineral in the skin
+  or teeth, remodelled bone after bone, teeth after skin mineral, jaws after cartilage or bone. Mouths (ciliated,
+  suction, rasping, toothed) with gape, teeth and a jaw that needs a skeleton at the mouth: what is eaten and how fast,
+  engulfing limits, biting chunks off bigger organisms and corpses. Joints have a strength (skeleton, ligament gene,
+  section) and break under currents, impacts, overextension and bites: limp, wounding, bleeding, healing; held bodies
+  now feel the current. Weight from tissue, covers and skeleton feeds sinking, cilia speed and cost. Inspector, `inspect`
+  and `stats` show it.
+- 2026-12-03 — Kinds of life beyond animals (`docs/organisms.md#kinds-of-life-beyond-animals-3-december-2026`):
+  green, brown and red macroalgae (holdfast, stipe and blades; gas bladders), sponges, choanoflagellate colonies,
+  slime moulds and lichens as evolving organisms (`Lineage`, genome format -13: the cell profile carries the kind),
+  arising by themselves where and when they plausibly would (none in the Tonian; algae, sponges and colonies beside
+  mats in the Early Ediacaran; all in the Cenozoic; by light, depth, floor, temperature, oxygen and food), with
+  colonisation near players, seeding on a player's first visit to a 64-block cell, and caps (config). Kind-gated
+  traits: pigment for depth (red algae deepest), gas bladders, spores, drought tolerance (dormancy), aggregation
+  threshold and dispersal (slime moulds fruit when starved), hyphae and enzymes (osmotrophs). Light read at the top
+  of a thallus; macroalgae exude DOM and make the seas' oxygen; grazers bite living algae and lichens; land kinds feed,
+  hold on and reproduce out of the water while moist. Drawn in their own colours (network protocol 12: a look byte).
+  The static sea lettuce, kelp, red seaweed, seagrass, sponge and sargassum blocks are retired: not generated from
+  generator revision 11 (revisions 9-10 unchanged), not spreading, rotting into detritus; mats and blooms stay.
+  Census, stats, species tools and the map's kind overlay show the new kinds.
+- 2026-12-03 — Planetary weather, first prototype ([weather](docs/weather.md)): vanilla weather and clouds removed from
+  Serilis worlds; a moving, saved, whole-planet atmosphere (vapour, cloud, anomaly, pressure; wind with rotation; MUSCL
+  transport conserving water; evaporation, lifting, condensation, rain-out, virga, rain shadows, seeded lows, fronts,
+  convection and thunderstorms) on a worker thread; local rain/snow/sleet by the temperature model on server and client
+  (fixing rain drawn by biome while snow settled by temperature); vanilla's weather questions answered locally; lightning
+  from thunderstorms; raymarched 2.5D clouds; `/serilis weather`, `/weather` seeding local weather, a debug map overlay.
+- 2026-12-03 — Procedural water surface (`docs/water-surface.md`): water's texture drawn every tick from wave trains
+  that follow the wind at the camera (direction of crests, roughness after Cox and Munk, whitecaps after Monahan,
+  real wave speeds plus wind drift); calm water shows a faint ripple network. Still water tiles over 4×4 blocks,
+  flowing water and waterfalls run with the flow; sheltered-water sprite and a `windExposure` hook for wind shelter.
+  Client config `waterFx.*` (on/off back to vanilla, 16 or 32 pixels per block, strength).
+- 2026-12-03 — Molten rock and water (`docs/volcanism.md#molten-rock-meeting-water`): how quenched melt met the water
+  decides what it becomes: basaltic melt set gently under water buds pillow basalt, melt at the surface gets a glassy
+  rind, melt advancing into water shatters into hyaloclastite (a new loose block), silicic melt makes obsidian, and fast
+  basaltic or andesitic melt pouring into shallow water (2 blocks or less) now and then bursts in a littoral explosion
+  that throws a few hyaloclastite fragments (`littoralExplosions`, capped per second). Water beside hot blocks heats
+  (at the boil at the contact, a plume warming the water above, felt by organisms and the probe) and boils off where
+  its surface is within 4 blocks, at the rate film boiling allows (`WaterHeating`); magma blocks now random-tick and do
+  this too (they didn't boil water before), as does bared crystal mush. Client effects from the blocks' display ticks:
+  bubble streams and a shimmer under water, steam and plumes at the surface drifting with the wind, hiss bursts,
+  crackle, glowing spatter and laze haze at melt-water contacts; four synthesised sounds (hiss, boil, quench crackle,
+  steam burst), muffled under water. Runtime only: world generation unchanged.
+- 2026-12-03 — Stromatolite shapes, second pass (`docs/life.md#stromatolite-forms-stromatoliteblock-geologystromatoliteform`):
+  no more arches or lintels. Stromatolites grow up from below, so neighbours join sideways only where both stand on a
+  full floor (the ground, an old full block, or a dome's filled block below): columns, cones, branches and stems join
+  only by a ridge at their feet, domes grow together, nothing joins over open water (block, placement and
+  generation alike; old saves' joins are re-derived as neighbours update). Heads are soft and convex instead of
+  stepped tiers: thin rounded (octagonal) layers on a superellipse profile in half-pixel steps, with the mat over the
+  whole cap, three head variants per form picked by position. Block states and models only: no revision bump.
+  Renders: `tools/strom_render.py`.
+- 2026-12-03 — Stromatolites: subtle laminae (seven fine, low-contrast bands to a block instead of dark lines) and a
+  stemmed form after Hamelin Pool's club- and mushroom-shaped heads (narrow stems widening up into broad caps that
+  merge with their neighbours'), grown by heads that reach the surface of columnar or domal reefs in warm, arid
+  shallows (`docs/life.md#stromatolite-forms-stromatoliteblock-geologystromatoliteform`). Block state only: terrain,
+  maps and checksums unchanged, no revision bump.
+- 2026-12-03 — Wind shelter, blown sand and dust ([wind](docs/wind.md)): a shared per-block exposure (shelter from
+  walls, roofs, caves and steep lee slopes by the windbreak rule, 2–5 heights strongest and back by ~15; the log wind
+  profile with height), cached per level and invalidated by block changes. It scales the Wind effect and push, a new
+  push on items, projectiles, boats and mobs, organisms' drying, the probes and `/serilis wind`. All particles drift
+  with the local wind (light ones fast, heavy ones little, none under water or indoors). Sand hops from ~5.5 m/s and
+  silt/loam dust hazes from ~7.5 m/s off dry, exposed, uncovered ground, in the ground's colour (client setting
+  off/low/high). Optional slow aeolian sand transport (server config, off).
+- 2026-12-03 — Species that mean something, and a divergence view (`docs/organisms.md#incipient-varieties-and-the-species-line-3-december-2026`):
+  a lineage past the compatibility threshold is an incipient variety inside its parent species until it has lasted
+  (still past the threshold, 3 censuses, 3 generations, 5 members; server config), then a species with its history
+  from when it began to diverge; varieties that die out are never counted, those drifting back are absorbed. Hybrids
+  lose fertility (1 - (d/T)^4) and viability (1 - (d/T)^8) towards the threshold (Dobzhansky-Muller, Orr's
+  snowball), so the species line is the reproductive line; asexuals: distance and persistence. Old saves: tiny or
+  close species merge into their parents, the rest keep their IDs. `species`, `tree` and `diversity` list varieties
+  apart; V on the debug map or `/serilis organisms tree view` draws species as bands over time (width = numbers, gap
+  and colour = genome distance, dashed = split confirmed, wisps = varieties; network protocol 14). In a simulated
+  history the old rule counted 159 species, the new one 23.
+- 2026-12-03 — Organism analysis tools (`docs/organisms.md#species-ancestry-and-analysis-3-december-2026`): species
+  kept incrementally with stable IDs (a new genome joins its parent's species within the compatibility threshold, else
+  the nearest, else splits off with its parent recorded), generated binomial names, genome lineage records (parent,
+  generation), the regional model's abstract populations folded in; a phylogeny saved with the world (extinct leaves
+  pruned after an hour, the backbone kept); population history per species and kind with deaths by cause.
+  `/serilis organisms species [id]`, `tree [id]`, `history [species]` (sparklines), `where <species>` (clickable
+  teleports), `diversity` (richness, Shannon index per region, also in `stats`) and `export` (CSV in the world folder).
+  The debug map's organism overlay (O: density, dominant species, dominant kind, legend) and observation stations;
+  the inspector shows species, parent, depth, generation and numbers, and H highlights the inspected species nearby
+  (network protocol 11).
+- 2026-12-03 — Organism fixes (`docs/organisms.md#fixes-to-bodies-on-the-floor-and-the-regional-model-3-december-2026`):
+  floaters no longer climb out of the water diagonally over a shore's edge (the surface stops a rise before a sideways
+  move is judged; 0 of 30 climbed out against 28 before, leaving the water is the waves' doing); one-part bodies lie on
+  the floor at their half height and touch it (contact, `touch`, attachment and the sole work for blobs, Dickinsonia
+  and clusters); a jointed body's crawl over the floor is measured under full physics and carried on by the simplified
+  model (the plan's crawl until measured); the regional model judges lineages by their cell profile and feeding modes
+  (mouth only for flexible phagotrophs; sole, light shared by floor area, vents, plankton and dissolved matter from the
+  regions' water chemistry, which regions now carry and save; settled adults don't migrate), recalibrated (19 → 10
+  large mismatches with three non-animal scenarios); nucleation tested on a tidal flat with currents, finite detritus,
+  grazers and predators (12 of 16 profiles die out; walled osmotrophs, a walled phototroph and filter feeders persist),
+  with walled tissue costing 40% more to grow and light giving phototrophs four times their upkeep (P:R of algae).
+- 2026-12-03 — Organism sounds (`docs/organisms.md#sounds-3-december-2026`): subtle sounds from what the organisms are
+  doing, client-side from the snapshots: cilia hiss, strokes as contractions start (soft pulses for jelly, clicks for
+  skeletons, ripples for many repeated units), scrapes while crawling on the floor, squelches when food is swallowed or
+  a stomach everted, gulps when one engulfs another, bubbles, plops at the surface. Louder, lower and farther-reaching
+  with size; muffled across the water's surface; only the nearest 24 listened to, cooldowns per organism, 8 at once at
+  most; client config and the Friendly Creatures slider. 48 clips synthesised by `SoundGen` (ffmpeg/libvorbis). The
+  flags byte of the organism snapshot now carries cilia beat, swallowing, expelling, jelly, skeleton and contraction
+  (network protocol 10).
+- 2026-12-03 — Temperature (`docs/temperature.md`): one environmental model for air and water at any place and time:
+  the climate's annual mean with seasons (the sun's declination answered as a first-order system: land a month
+  behind, the sea two months and a third of the swing, lakes and ponds by their depth, larger inland and towards the
+  poles), the day (larger in dry places, damped by rain, none in the polar night), the lapse rate, the ground damping
+  the waves underground, the water's thermocline (4 °C in lakes, 2 °C in the deep sea), freezing points (fresh 0,
+  sea -1.9) and hot water over vents. Used by organisms, water chemistry, the heat field, the probes, F3 and
+  `/serilis temperature`. Water freezes over (Stefan's law), ice thickens and melts, snow settles (powder snow in deep
+  cold) and melts by degree-days, replacing vanilla's biome-temperature freezing on Serilis worlds; lava and molten rock
+  boil off water open to the air, dry mud and sponges. Seaweeds, seagrass, sponges, moss, crusts and floating mats grow
+  by cardinal temperature curves, dormant in the cold, killed by heat.
+- 2026-12-03 — Decay, detritus to rock, mats on walls, stromatolite forms (`docs/life.md#decay-mats-on-walls-and-stromatolite-forms`):
+  corpses lie minutes to a game day by size for scavengers (carrion is food, as prey or as detritus at half efficiency;
+  capped at `organismMaxCorpses`); microbes decay corpses and detritus at a rate from temperature (Q10 2) and oxygen
+  (a third without), respiring oxygen and releasing DOM, mould five times faster; plants and mats beside detritus
+  spread twice as often and fertilising finds its plant more often; buried or anoxic full piles compact over about
+  three game days into mudstone, black shale, limestone (dolomite in barren worlds) or peat (`age` in the block state);
+  crusts and moss grow on walls (glow-lichen-like faces in the block state; old carpets load as floor mats) and reach
+  a higher top only by climbing its side; living stromatolites take columnar, conical, branching or domal shapes from
+  their reef's form and their neighbours (old blocks load as the full "massive" form), with a living-mat top texture,
+  laminated sides and oxygen bubbles from lit, submerged heads; new chunks generate the shaped heads.
+- 2026-12-03 — Organisms: attachment, filtering, feeding through the surface, skin breathing, the shore, temperature,
+  cell profiles and nucleation (`docs/organisms.md`; genome format -11, older genomes load with their networks
+  remapped and behave as before). A holdfast (`attach` output, `touch` sensor) holds a body on the floor against the
+  current by its contact area until torn off; held bodies pump water with their cilia. Plankton is its own food
+  (filtering: pumped water and the current past a held body, a filter gene). Microbial mats, now with living
+  stromatolites (the Ediacaran matgrounds), are grazed bare and grow back in about a day. Dissolved matter through the
+  skin by its area; the mat or detritus under the body digested through the sole (osmotrophs always, others by a
+  gene); each part feeds itself. Oxygen through the skin by surface, the water's oxygen and thickness (Harvey's limit;
+  circulation helps), the rest anaerobic at five times the cost, hypoxic wear; hypoxic water kills. Stranding made
+  physical: waves throw drifters near the surface up a beach; ashore, water loss by surface per volume, air, sun and
+  wind (a cuticle or wall slows it, rain and spray re-wet), the moist breathing surface failing as it dries, and
+  overheating in the sun. Thermal optimum and breadth (Q10 2.5 metabolism, performance, damage past the window;
+  founders acclimated to their water). Cell profiles (phagotroph / osmotroph / phototroph / chemotroph, flexible /
+  rigid, determinate / modular) with real effects, fixed per lineage; clusters of 2-4 units with random profiles
+  nucleate on dense mats in the Early Ediacaran (`organismNucleation`, `organismNucleationRate`); which survive is
+  left to the rules (in a lit pool with detritus: walled phagotrophs and chemotrophs die out, osmotrophs and grazers
+  breed, phototrophs hold on). `stats`, the census report and the inspector show kinds and profiles.
+  Founders stay viable (survival report re-run); 1000 blobs 0.48 → 0.45 ms/tick, worms 3.1 → 3.7 (core; in the world
+  1.0 → 1.0-1.3 and 7.1 → 5.1-8.2, noisy). GameTests: filter feeder, mats grazed bare, beach, hypoxic pit, nucleation.
+- 2026-12-03 — Earth-sized geology, generator revision 11 (deep: 12; [terrain systems](docs/terrain-systems.md)):
+  hills no longer sample one noise at a blended wavelength (on Earth-sized planets that stretched them ~30-fold into
+  parallel streaks and aligned islands); the abyssal-hill fabric works on spherical worlds (it was a constant offset
+  per plate, applied on shelves and lowlands) and stays on the deep ocean floor, kilometres wide on Earth; regional
+  relief fills 1–270 km on large planets (fractal coastlines, undulating lowlands); hills flatten near sea level and
+  the shoreface steepens the coast (no land/water mazes over shallow shelves); beaches are at most ~40 blocks wide and
+  barren lowlands get patchy sand sheets over gravel. Revisions 0–10 unchanged (checksums). `tools/preview/diag/EarthGeo` and
+  `EarthChecksum` work at any planet width and period.
+- 2026-12-03 — Water chemistry (`docs/water-chemistry.md`): a sparse, saved field of 4-block water cells with
+  dissolved oxygen (saturation from temperature and salinity, Weiss 1970), suspended food (plankton growing in the
+  light, dying into DOM, sinking as marine snow onto the floor) and dissolved organic matter (respired by bacteria,
+  feeding plankton blooms, taken up by plants, which then spread; replaces the in-memory nutrient pool in water).
+  Mixing (fast in the wind-mixed surface layer, slow below), advection by the current, re-aeration at the surface from
+  the wind; producers (seaweeds, kelp, seagrass, moss, floating mats, living stromatolites and algal mats, a little
+  dark oxygen from nodules) and consumers (rotting and mouldy detritus, sponges, ochre mats); stagnant deep water goes
+  hypoxic, lit beds supersaturate. Cells sleep when settled; capped. API for organisms on `Habitat` (oxygen, breathe,
+  suspended, filter, dissolved, absorb, release) and for blocks (`WaterChemistry.produce`, `production`,
+  `blockProduction`); the heat probe shows it, `/serilis water` reports it. About 0.35 ms a tick for a fully
+  materialised 160-block sea.
+- 2026-12-03 — Bodies for early animals (`docs/organisms.md`; genome format -10, older genomes load unchanged):
+  hydrostatic muscles (parts lengthen and thin or shorten and thicken at constant volume; a peristaltic wave crawls a
+  worm along the floor, thick segments gripping); tissue per part: water content (jelly: cheap, nearly neutral, weak
+  muscles, elastic recoil) and mineral skeletons inside or outside, joined or free (costly, heavy, armour as a hook for
+  predation; tall and slender parts stand in currents where soft ones bend over; articulated bones stiffen joints and
+  stop them past their range); repeated units (1-128 per part, drawn as units, glide rows, added as the organism grows);
+  glide symmetry and radial counts up to 8; parts that start from nothing; the body graph's caps raised (12 nodes, 16
+  connections); cilia limited by size (muscles the better deal for big bodies), cold water, currents and rough floors
+  (`Habitat.temperature` from the climate); per-part surface, volume and floor contact exposed. Presets showing the
+  range: frond, dickinsonia, tribrachidium, cloudina, namacalathus, medusa, crawler. Audit fixes: currents follow coasts
+  instead of running into land (why organisms hugged coasts and corners) and vertical drift fades at the surface and
+  floor; a bounce turns a heading back only if it points into the face; floaters rest at the surface instead of bobbing
+  out and drying; the simplified model no longer learns contacts as swimming; a muscle's strength gene now strengthens
+  it (it only cost energy); touch is sensed over a part's box; long parts can't sink through a block between their
+  sample points.
+- 2026-12-03 — Debug map (M) fixed and faster: mouse controls work again (26.3 numbers the left button 1, not 0), zoom
+  stays around the cursor, arrows/WASD pan, +/- zoom, teleports wrap round the planet and stay on the map, zoom reaches
+  the whole planet. Coastal land in the far zooms no longer drowns (Earth-sized worlds were flat blue). Tiles come from
+  a bounded worker pool, nearest first, quick drafts before full tiles, coarser/finer tiles as placeholders, off-screen
+  work cancelled; full tiles go to a disk cache (`serilis/mapcache`, keyed by every terrain setting, LRU-bounded,
+  `map.diskCache*` client settings). See [terrain systems](docs/terrain-systems.md#debug-map).
+- 2026-12-03 — World preview about ten times faster per pixel (58-64 ms to 5-6 ms at every planet size): it samples
+  the surface rules without the underground (caves, aquifers, bodies a pixel can't show); terrains of the last three
+  previews are kept, so cancelling the size screen or cycling the period back doesn't route rivers again; routing
+  starts at once and the legend says "Routing rivers..."; workers default to half the processor's threads.
+- 2026-12-03 — Geological periods replace the `biosphere` setting: Cenozoic (modern, default), Early Ediacaran (barren
+  but mat-covered land and shallow seas, multicellular life may arise, 2.5 °C colder), Tonian (the old barren). Old
+  worlds unchanged (checksums). See [life](docs/life.md#periods).
+- 2026-11-30 — A real sky on Serilis planets (`docs/sky.md`): the sun on a Keplerian orbit with an axial tilt
+  (seasons, polar day and night), the moon on its orbit with its main perturbations, parallax and node regression
+  (phases lit from the sun's real direction, each world's moon drawn from its seed), solar and lunar eclipses,
+  distances and sizes scaled with the planet, about 140 real bright stars and 6,000 generated fainter ones crowding to
+  the galactic plane, the Milky Way with its dust lanes, the Magellanic Clouds, Andromeda and the bright nebulae, deep
+  time (a nearer moon, precession, dissolving constellations); local time by longitude, and vanilla's sky colour and
+  light following the real sun on the client.
+- 2026-11-30 — Organisms can leave the water (they fall, dry out and die unless they get back); rendering: organisms
+  write depth and are drawn far to near (no more water or translucent plants painted over them), distant terrain no
+  longer shows surface cross-sections to a camera inside rock; magma held hot by the heat flowing out of it into the
+  rock round it (no pinned melt); runtime: organisms (1000 blobs 1.54 → 0.74-0.98 ms/tick, worms 9.1 → 6.1) and the heat
+  field (2.5 → 1.15 ms/tick on the test slab), profiled.
+- 2026-11-30 — Heat: one conservative heat field for the temperature test and molten rock (no decay; exchange with
+  the climate's air and water, geothermal rock, lava, magma and fed melt by both materials' conductivities;
+  sub-stepped when it would be unstable; tested for conservation across sleep and wake and for stability against
+  strong sources); a heat probe; molten rock cooling by its surroundings, with latent heat, freezing by composition
+  and cooling rate into obsidian, glassy or pillow basalt, fine-grained volcanic or coarse-grained plutonic rock.
+- 2026-11-30 — Organisms: damage and repair instead of an age limit (disposable soma: per part, muscle, organ and
+  gene network; repair genetic and network-controlled; vital failures kill; network drift as the end of a life;
+  growth dilutes damage); `damage`, `fat` sensors and a `repair` output (age links migrated to size or damage, counted
+  and reported); organs as genes occupying their parts' volume and taking room from muscles (stomach chambers in a
+  connected tract, an intestine needed for a through-gut, hearts pumping nutrients; diffusion over a short distance
+  otherwise); external digestion losing to the water; founders checked viable (survival report before and after).
+  An abstract population model for regions beyond the detailed areas (species as representative genomes with
+  variants, fitness from traits, food budgets, predation, statistical mutation and speciation, migration on currents,
+  marine snow; handoff both ways), calibrated against detailed runs (report with mismatches flagged), and the
+  observation station block (keeps the detailed simulation running in a radius, chunk tickets, per-station cost).
+- 2026-11-30 — Organisms: digestive openings (blind gut with batch feeding, or mouth and anus; positions genetic),
+  the stomach as a body part (size, peristalsis, eversion: external digestion, drawn and exposed), autotomy and
+  genetic regrowth, cancer (burden from cell divisions and mutation rate; tumour suppression and immunity with
+  upkeep and autoimmune risk; a network input), enzyme upkeep for broad diets.
+- 2026-11-29 — Organisms against stagnation: food trade-offs (five foods, digestion specialised by diet traits,
+  eating the best food in reach), pre-neural predation (engulfing smaller organisms on contact: a prey sensor and an
+  engulf output), buoyancy regulation (so surface food is reachable again), a mutation-rate floor (1%), bounces that
+  don't line organisms up on block faces. Fixes: detritus stuck in mid-air or see-through, the wind push after a
+  pause, corpses drifting through walls. Temperature test blocks (sparse, cached heat diffusion).
+- 2026-11-29 — Organisms: switch genes (sex and any number of morph switches: drawn at the start of life from
+  evolvable ranges and thresholds, biased by the gene network, read as network inputs; they arise, duplicate and
+  are lost); growing body parts costs energy, resorbing them is slower, returns a fifth and weakens the part (its
+  condition).
+- 2026-11-29 — Organisms: every part of a jointed body collides with blocks (impulses through the whole body,
+  friction, no free motion, pushed out of blocks), body state saved exactly, sex and morph switches (drawn at birth
+  from genetic ranges and thresholds, read by the gene network), body parts whose size develops from the network,
+  and an inspector overlay (key I, cheats).
+- 2026-11-29 — Organisms, sex and organs: broadcast spawning beside splitting (genetic sex, gamete traits,
+  network-controlled timing and sex), gametes drifting with the currents, NEAT-style recombination with innovation
+  IDs for network and body genes, compatibility distance and species counts; a stomach (capacity, digestion, gut
+  sensor), fat stored per part (buoyancy, posture, mass, drag, muscle load) and waste feeding the plants' nutrients.
+  See [organisms](docs/organisms.md#reproduction).
+- 2026-11-29 — Organisms, jointed bodies: Sims-style body genomes (recursive graphs with repeats, mirror and radial
+  symmetry, thin parts), muscles as springs with controllable rest angles costing energy, drag per face (quadratic,
+  so asymmetric strokes give thrust), currents on every part, full physics near players and a simplified single-body
+  model elsewhere. Pre-neural muscle control only: slow, local, conducted joint by joint. See
+  [organisms](docs/organisms.md#bodies-and-muscles).
+- 2026-11-29 — Organisms, second pass: population control by crowding (deaths, not caps) with the hard cap as a
+  fallback or manual choice, all settable by command. Detritus is poor food, rots (feeding nearby plants), grows mould
+  (simple fungi, in barren worlds too), falls and stacks, and settles only under water, spreading down
+  slopes. Muted, translucent, diet-tinted colours with the vivid lineage view on a key. See [organisms](docs/organisms.md).
+- 2026-11-29 — Organisms: tiny blobs with gene regulatory networks (capped, user-configurable), feeding on organic
+  blocks, splitting to reproduce, dying into piling detritus. No vanilla entities: one flat-array population per
+  dimension, compact snapshots, one instanced draw call. 1000 organisms cost ~0.4 ms/tick in a real world. Simple
+  currents. See [organisms](docs/organisms.md).
+- 2026-11-29 — Generator revision 9 (deep: 10): sea lettuce, kelp, red seaweed, seagrass, sea sponges, moss (damp land
+  and cold fresh water), floating sargassum, blooms and red tides, and microbial crusts, each spreading extremely slowly
+  where its conditions hold and dying where they don't. New `biosphere` setting: barren worlds (no plants, animals or
+  fungi beyond simple moulds; no soil, coal, shell limestone, chalk or siliceous ooze; microbes and algae only). See [life](docs/life.md).
+- 2026-11-29 — Generator revision 7 (deep: 8): glacial erratics and granite tors with stacked and balancing boulders;
+  kimberlite pipes, pegmatite dikes, skarn and massive sulfide lenses with gossans and float rocks; polymetallic nodule
+  fields; living stromatolites in hypersaline lagoons and saline crater lakes, sub-fossil ones on crater shores, and
+  ancient domes, columns, cones and branching heads in old dolomite platforms. Findable with `/serilis find`; see
+  [surface geology](docs/surface-geology.md). Revisions 1–2 checksum-identical; 121 unit tests, 15 GameTests.
+- 2026-11-23 — Generator revision 5 (deep: 6): volcanism and underground features. Molten rock as Serilis's own
+  fluid (four compositions, heat steps driving colour, light, flow speed and freezing; quench in water; procedural
+  textures), crystal mush, hydrothermal deposits and vents. Stratovolcanoes, shields, calderas with resurgent domes
+  and crater lakes, cinder fields and ridge vent fields placed by plate setting; reservoirs, lobed chambers, sills,
+  conduits and lava lakes shaped by the host rock's layers; fumaroles, hot springs, geysers, lake-floor vents and
+  black smokers; aquifers filling permeable beds, with cenotes, springs and oases. No eruptions or events. Revisions
+  1–2 checksum-identical; 114 unit tests, 13 GameTests. Not yet seen in game; see [volcanism](docs/volcanism.md).
+- 2026-11-23 — Consolidation and generator revision 3: structural mountain belts (crest spines, fold-and-thrust belts
+  with folded strata, foreland basins, rift fault blocks) and headwater streams in every river-free routing cell, for
+  new Terran (revision 3) and deep (revision 4) worlds; revisions 0–2 checksum-identical to before. Pinned reference
+  scenes and comparison tool, column stage breakdown (`explain`, probe "Built by"), `perfTest` cost baseline and
+  revision checksum tool. Cubic-chunk work frozen behind its flags. 107 unit tests and 13 GameTests pass; in-game
+  appearance of the new revision is still pending (see Pending validation).
 - 2026-10-28 — Bounded cube residency/streaming and height-format pass: opt-in decoded-cube eviction, deferred
   mixed-cube generation and reads, versioned immutable/procedural saves, inline uniform sections, per-player vertical
   block streaming, int section-Y persistence and widened LoD heights. Added a separate deeper experimental preset

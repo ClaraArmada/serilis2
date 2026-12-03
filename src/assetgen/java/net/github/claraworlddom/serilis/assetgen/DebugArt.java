@@ -12,8 +12,28 @@ final class DebugArt {
     private static final String[] W = {"#...#", "#...#", "#...#", "#.#.#", "#.#.#", "##.##", "#...#"};
     private static final String[] G = {".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".###."};
     private static final String[] C = {".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."};
+    private static final String[] H = {"#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"};
 
     private DebugArt() {
+    }
+
+    /** A heat conductor at a colour step (0 cold blue .. 15 hot red, grey between): a plain tile with a faint grid. */
+    static BufferedImage conductor(int step) {
+        float t = step / 15f;
+        int cold = 0x4A68C8, mid = 0x8E8E92, hot = 0xD0503C;
+        int a = t < 0.5f ? cold : mid, b = t < 0.5f ? mid : hot;
+        float f = t < 0.5f ? t * 2 : (t - 0.5f) * 2;
+        int base = 0;
+        for (int sh = 0; sh <= 16; sh += 8) {
+            int ca = a >> sh & 255, cb = b >> sh & 255;
+            base |= Math.round(ca + (cb - ca) * f) << sh;
+        }
+        BufferedImage img = new BufferedImage(N, N, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+            boolean line = x == 0 || y == 0 || x == 8 || y == 8;
+            img.setRGB(x, y, 0xFF000000 | TextureGen.shift(base, line ? -18 : 0));
+        }
+        return img;
     }
 
     /** A riveted dark frame around a coloured screen showing a letter. */
@@ -32,6 +52,7 @@ final class DebugArt {
             case 'T' -> T;
             case 'W' -> W;
             case 'G' -> G;
+            case 'H' -> H;
             default -> C;
         };
         for (int gy = 0; gy < glyph.length; gy++) {
@@ -61,6 +82,30 @@ final class DebugArt {
         // sensor tip below the head
         set(img, 13, 9, 0x8A8F96);
         set(img, 14, 10, 0xB8BEC6);
+        return img;
+    }
+
+    /** The heat probe: a thermometer with a red bulb and a scale, on a dark handle. */
+    static BufferedImage heatProbe() {
+        BufferedImage img = new BufferedImage(N, N, BufferedImage.TYPE_INT_ARGB);
+        for (int i = 0; i <= 5; i++) {
+            set(img, 2 + i, 13 - i, 0x3A3F46);
+            set(img, 3 + i, 13 - i, 0x5A616A);
+        }
+        // the glass stem from (8,7) up to (13,2), with the red column inside
+        for (int i = 0; i <= 5; i++) {
+            set(img, 8 + i, 7 - i, 0xD8E4EC);
+            set(img, 9 + i, 7 - i, 0xB0C0CC);
+            if (i <= 3) set(img, 8 + i, 6 - i, 0xD03030);
+        }
+        // the bulb
+        for (int y = 6; y <= 9; y++) for (int x = 6; x <= 9; x++) {
+            if ((x == 6 || x == 9) && (y == 6 || y == 9)) continue;
+            set(img, x, y, (x == 7 && y == 7) ? 0xFF8070 : 0xC02828);
+        }
+        // scale marks
+        set(img, 12, 5, 0x303030);
+        set(img, 14, 3, 0x303030);
         return img;
     }
 
