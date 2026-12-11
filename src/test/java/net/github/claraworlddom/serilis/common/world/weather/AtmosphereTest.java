@@ -216,4 +216,33 @@ class AtmosphereTest {
         assertEquals(a.grid.cells(), map.cover().length);
         assertEquals(map.at(a.grid.centreX(5) + a.grid.nx() * a.grid.cellX(), a.grid.centreZ(7)), 7 * a.grid.nx() + 5, "the map wraps east-west");
     }
+
+    /**
+     * (4 December 2026) Lows on an Earth-sized planet: as many as its 156 km cells can draw, not one per 3,000 × 3,000
+     * blocks (which made ~10^8 of them, gigabytes, and minutes a step); a few hundred, and a step costs milliseconds.
+     */
+    @Test
+    void earthSizedPlanetsHaveDrawableLows() {
+        Atmosphere.Grid grid = Atmosphere.Grid.forShape(WorldShape.planet(40_000_000));
+        Atmosphere.SurfaceSample[] samples = new Atmosphere.SurfaceSample[grid.cells()];
+        for (int i = 0; i < samples.length; i++) {
+            double lat = 90 - (i / grid.nx() + 0.5) * 180.0 / grid.nz();
+            samples[i] = new Atmosphere.SurfaceSample(0, 1, 15, 0.6, lat, 0, 5, 0);
+        }
+        Atmosphere a = new Atmosphere(grid, Atmosphere.Surface.of(grid, SEA_LEVEL, samples), TemperatureModel.Settings.EARTH, 42, Atmosphere.Params.DEFAULT);
+        long t0 = System.nanoTime();
+        Atmosphere.State s = a.initial(0);
+        s = a.run(s, 120); // half a day: lows live while they deepen, half a day
+
+        double millis = (System.nanoTime() - t0) / 1e6;
+        assertTrue(s.lows.size() > 50 && s.lows.size() < 5000, "lows forming: " + s.lows.size());
+        assertTrue(millis < 60_000, "start and 120 steps took " + millis + " ms");
+    }
+
+    /** Lows on a default-sized planet form exactly as before (the drawn size never exceeds a storm track low's). */
+    @Test
+    void defaultPlanetLowsUnchanged() {
+        Atmosphere.Grid grid = Atmosphere.Grid.forShape(WorldShape.planet(32768));
+        assertTrue(1.2 * Math.max(grid.cellX(), grid.cellZ()) <= Atmosphere.LOW_RADIUS, "cells " + grid.cellX());
+    }
 }

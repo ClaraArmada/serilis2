@@ -82,6 +82,8 @@ public final class Atmosphere {
     static final double PRESSURE_WIND = 10, ROTATION = 2;
     /** Lows: one per this many square blocks in the storm tracks; their life (days); deepening time (days). */
     static final double LOW_AREA = 3000.0 * 3000.0, LOW_DAYS = 3, DEEPEN_DAYS = 0.5;
+    /** A storm-track low's mean radius (blocks), as drawn on a grid fine enough for it. */
+    static final double LOW_RADIUS = 1150;
 
     /** Tunable parameters: wind's speed in blocks per tick per m/s, how often lows form, switches for tests. */
     public record Params(double windScale, double stormRate, boolean physics, boolean lows) {
@@ -608,7 +610,13 @@ public final class Atmosphere {
     private List<Low> seedLows(SplittableRandom random, double days) {
         List<Low> out = new ArrayList<>();
         double area = grid.nx * grid.cellX * grid.nz * grid.cellZ;
-        double expected = area / LOW_AREA / LOW_DAYS * days * params.stormRate * 1.2; // 1.2: the largest weight
+        // (4 December 2026) a low is never drawn smaller than 1.2 cells; on big planets (an Earth-sized one has 156 km
+        // cells) that is far bigger than a storm track low, so as many fewer form: one per LOW_AREA scaled by its drawn
+        // size. Before, an Earth-sized planet seeded ~10^8 lows (each a full cell wide) every three days: gigabytes of
+        // them, minutes per step, and the garbage collector stalling the server. Planets up to ~250,000 blocks round
+        // (cells under ~960 blocks) are unchanged.
+        double drawn = Math.max(1, 1.2 * Math.max(grid.cellX, grid.cellZ) / LOW_RADIUS);
+        double expected = area / (LOW_AREA * drawn * drawn) / LOW_DAYS * days * params.stormRate * 1.2; // 1.2: the largest weight
         int count = poisson(random, expected);
         for (int k = 0; k < count; k++) {
             int i = random.nextInt(grid.cells());

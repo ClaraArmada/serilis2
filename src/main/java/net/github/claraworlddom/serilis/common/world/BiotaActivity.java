@@ -361,10 +361,29 @@ public final class BiotaActivity {
             cache = SEA.computeIfAbsent(level, l -> new ConcurrentHashMap<>());
         }
         if (cache.size() > 50000) cache.clear();
-        return cache.computeIfAbsent((long) x << 32 | (z & 0xFFFFFFFFL), k -> {
-            int[] g = sections.terrain().groundColumnAt(x, z);
-            return g[1] > g[0] && g[1] <= seaLevel;
-        });
+        // (per 4 x 4 columns: a loaded area has ~160,000 columns, more than the cache keeps, so per column it was
+        // forever recomputing them)
+        return cache.computeIfAbsent((long) (x >> 2) << 32 | ((z >> 2) & 0xFFFFFFFFL), k -> seaColumn(sections.terrain(), x, z, seaLevel));
+    }
+
+    /** How far from a column the cheap columns look for the sea where they see none at the column itself (blocks). */
+    static final int SHORE_REACH = 8;
+
+    /**
+     * Whether a column's natural water is sea (at or below sea level), from the terrain's cheap distant-view columns
+     * (4 December 2026). The exact column cost ~45 ms on an Earth-sized planet, asked on the server thread for every
+     * new water column the precipitation pass and organisms visited (multi-second ticks while flying over the sea);
+     * the cheap one ~60 µs, and it agreed on 298 of 300 columns. Where it disagrees (the shoreline, which it smooths
+     * away), it sees no water at the column: then sea within {@link #SHORE_REACH} blocks counts.
+     */
+    static boolean seaColumn(net.github.claraworlddom.serilis.common.world.tectonic.TectonicTerrain terrain, int x, int z, int seaLevel) {
+        int[] g = terrain.lodColumnAt(x, z);
+        if (g[1] > g[0]) return g[1] <= seaLevel;
+        for (int k = 0; k < 4; k++) {
+            int[] n = terrain.lodColumnAt(x + (k == 0 ? SHORE_REACH : k == 1 ? -SHORE_REACH : 0), z + (k == 2 ? SHORE_REACH : k == 3 ? -SHORE_REACH : 0));
+            if (n[1] > n[0] && n[1] <= seaLevel) return true;
+        }
+        return false;
     }
 
     /** What the block below offers to grow on. */

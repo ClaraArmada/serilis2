@@ -56,7 +56,11 @@ player), `SerilisClouds` (shaders `serilis:core/clouds`), the debug map's `Weath
   (around 50° latitude, ±14°) and weaker ones in the tropics (around 10°), 4-12 hPa deep (tropics 3-7) and 800-1,500
   blocks across (tropics 500-900): physical sizes, whatever the planet's size. They deepen over half a day, then move
   and fill with the air round them. (`weatherStormRate` scales how often.) This is seeded, not grown from baroclinic
-  instability: a first approximation.
+  instability: a first approximation. A low is never drawn narrower than 1.2 cells, so on planets with cells over
+  about 960 blocks (over ~250,000 blocks round) lows are drawn bigger and as many fewer form (one per 3,000 × 3,000
+  blocks scaled by the square of the drawn size): an Earth-sized planet has a few hundred at a time. (Before
+  4 December 2026 it seeded one per 3,000 × 3,000 blocks there too, ~10^8 every three days, each a whole cell wide:
+  over a gigabyte of them, minutes a step, and the garbage collector stalling the server for seconds.)
 - **Convection**: warm (above 10 °C), humid (relative humidity over 0.55) air is unstable, most over land heated in
   the afternoon: extra lifting, taller cloud, heavier showers. **Thunderstorms** where showers over 2 mm/h come out of
   strongly unstable air.
@@ -65,7 +69,8 @@ player), `SerilisClouds` (shaders `serilis:core/clouds`), the debug map's `Weath
 
 ## In the world
 - **Running**: the server samples the planet's surface on a worker thread when the dimension first ticks (about 10 s
-  for a 32,768-block planet; the sky is clear meanwhile), then restores the saved state or spins up a fresh one for 72
+  for a 32,768-block planet, about 2.5 minutes for an Earth-sized one, 6-9 minutes while the server is also generating chunks; the sky is clear meanwhile; with its own climate
+  model, so it doesn't evict what chunk generation keeps in the shared one's caches), then restores the saved state or spins up a fresh one for 72
   steps. Each step runs on the worker; the server thread only swaps the finished state in (0.001-0.01 ms a tick). The
   whole planet steps, loaded or not, so weather moves through unloaded regions. It stands still with `weather` off
   (config) or the `advance_weather` game rule off. Saved in the level's data (`serilis:planet_weather`, format 1:
@@ -125,7 +130,8 @@ player), `SerilisClouds` (shaders `serilis:core/clouds`), the debug map's `Weath
 ## Costs
 Measured (`AtmosphereBenchmark`, this machine): a 32,768-block planet (128 × 64 cells) samples its surface in about
 10 s and steps in 9 ms on the weather thread (every 5 s); an 8,192-block planet (32 × 16) in 0.7 s and 0.7 ms; the
-largest grids (256 × 128, Earth-sized planets) are four times the 32,768 one. The server thread's share is the swap,
+largest grids (256 × 128, an Earth-sized planet) sample their surface in about 145 s and step in 33 ms (4 December
+2026; before, an Earth-sized planet's lows took minutes a step and ran the server out of memory). The server thread's share is the swap,
 snapshots and lightning checks (`/serilis weather` shows the running mean). Snapshots: about 9 kB a player every 5 s.
 
 ## Not yet

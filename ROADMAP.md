@@ -1177,6 +1177,14 @@ or replace the shared atmospheric-state and storm-validation work below.
 ---
 
 ## Done
+- 2026-12-04 — Lag spikes on Earth-sized worlds ([weather](docs/weather.md#costs)): the planetary weather seeded lows
+  per 3,000 × 3,000 blocks whatever the grid, ~10^8 on an Earth-sized planet (each a whole 156 km cell wide): over a
+  gigabyte of them, minutes a step, and garbage-collector stalls of seconds on the server (the "Can't keep up" spikes)
+  until it ran out of memory. Lows now form as many as the grid can draw (a few hundred there; planets under ~250,000
+  blocks unchanged). The weather samples the surface with its own climate model (no cache eviction for chunk
+  generation). Organisms' and the precipitation pass's "is this sea water" used the exact terrain column (~45 ms each
+  on Earth, on the server thread); now the distant-view column (~60 µs). Headless harness:
+  `-Dserilis.perfHarness=x,z,seconds,speed` with `-Dserilis.tickWatch=50` (`common/debug`).
 - 2026-12-03 — Water acidity: the carbonate system in the water chemistry (`docs/water-chemistry.md#carbonate-chemistry-ph-and-saturation-3-december-2026`,
   `docs/organisms.md#acid-water-shells-and-skeletons-3-december-2026`; water format 2, format 1 loads). DIC and
   carbonate alkalinity per cell, transported with the rest, give pH, pCO2 and the saturation of calcite and aragonite

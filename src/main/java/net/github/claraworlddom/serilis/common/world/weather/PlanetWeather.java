@@ -282,8 +282,10 @@ public final class PlanetWeather extends SavedData {
     private void startBuilding(ServerLevel level) {
         if (!(level.getChunkSource().getGenerator() instanceof SLChunkGenerator generator)) return;
         TerrainSections sections = generator.terrainSections(level.getChunkSource().randomState());
-        ClimateModel climate = sections.climate();
         int seaLevel = level.getSeaLevel();
+        // its own climate model (the same values) so sampling the whole planet doesn't evict the cells chunk generation
+        // and the server thread keep using from the shared one's caches
+        ClimateModel climate = new ClimateModel(sections.terrain(), seaLevel);
         TemperatureModel.Settings settings = WorldTemperature.of(level).settings();
         Atmosphere.Grid grid = Atmosphere.Grid.forShape(sections.terrain().shape());
         long seed = sections.terrain().seed();
