@@ -119,6 +119,8 @@ void main() {
         float convective = b.r;
         vec2 s = p.xz + noiseInfo.xy;
         float broad = 0.55 * valueNoise2(s, 512) + 0.3 * valueNoise2(s, 128) + 0.15 * valueNoise2(s, 32);
+        // Break up a uniform layer between weather samples with wind-advected gaps.
+        if (grid.z >= 256.0) a.r = clamp(a.r + (valueNoise2(s, 256) - 0.5) * 0.32, 0.0, 1.0);
         float billow = valueNoise3(vec3(s.x, y + camera.z * 0.5, s.y), 64);
         float layered = smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.7, 1.0, h));
         float towering = smoothstep(0.0, 0.04, h) * (1.0 - smoothstep(0.15, 1.0, h) * (0.5 + 0.5 * broad));

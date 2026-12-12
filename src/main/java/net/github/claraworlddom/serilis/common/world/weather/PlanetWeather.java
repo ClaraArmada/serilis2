@@ -100,6 +100,7 @@ public final class PlanetWeather extends SavedData {
     /** Costs: the last step on the worker (ms), a running mean, the server thread's per-tick time (ns, running mean). */
     private double stepMillis, meanStepMillis, buildMillis;
     private double meanTickNanos;
+    private final LocalWeather local = new LocalWeather();
     private final Map<UUID, long[]> sent = new HashMap<>();
 
     public PlanetWeather() {
@@ -153,17 +154,20 @@ public final class PlanetWeather extends SavedData {
     }
 
     public double rain(double x, double z) {
-        return sample(s -> s.rain, x, z);
+        LocalWeather.Air air = local.at(x,z);
+        return air == null ? sample(s -> s.rain, x, z) : air.rain();
     }
 
     /** Cloud cover 0..1. */
     public double cloud(double x, double z) {
-        return sample(s -> s.cover, x, z);
+        LocalWeather.Air air = local.at(x,z);
+        return air == null ? sample(s -> s.cover, x, z) : air.cloud();
     }
 
     /** The weather's temperature anomaly (°C over the temperature model's). */
     public double anomaly(double x, double z) {
-        return sample(s -> s.t, x, z);
+        LocalWeather.Air air = local.at(x,z);
+        return sample(s -> s.t, x, z) + (air == null ? 0 : air.front());
     }
 
     /** Thunderstorm strength 0..1. */
@@ -319,6 +323,8 @@ public final class PlanetWeather extends SavedData {
         Atmosphere.State s = state;
         if (s == null) return;
         state = change.apply(s);
+        sent.clear();
+        local.reset();
         setDirty();
     }
 
@@ -369,11 +375,15 @@ public final class PlanetWeather extends SavedData {
         Atmosphere.State s = state;
         Atmosphere a = atmosphere;
         if (s == null || a == null || level.getGameTime() % SNAPSHOT_INTERVAL != 0) return;
+        boolean refine = LocalWeather.needed(a.grid);
+        if (refine) local.update(a,s,level.players().stream().map(p ->
+                new LocalWeather.Window(LocalWeather.cell(p.getX()), LocalWeather.cell(p.getZ()))).toList(),level.getSeed());
         for (ServerPlayer player : level.players()) {
             int ix = (int) Math.floor((player.getX() - a.grid.x0()) / a.grid.cellX()), iz = (int) Math.floor((player.getZ() - a.grid.z0()) / a.grid.cellZ());
+            if (refine) { ix = LocalWeather.cell(player.getX()); iz = LocalWeather.cell(player.getZ()); }
             long[] last = sent.get(player.getUUID());
             if (last != null && last[0] == s.step && Math.abs(last[1] - ix) < 2 && Math.abs(last[2] - iz) < 2) continue;
-            PacketDistributor.sendToPlayer(player, new WeatherPayload(snapshot(level, a, s, player.getX(), player.getZ()).encode()));
+            PacketDistributor.sendToPlayer(player, new WeatherPayload(snapshot(level, a, s, player.getX(), player.getZ(), refine ? local : null).encode()));
             sent.put(player.getUUID(), new long[]{s.step, ix, iz});
         }
         if (sent.size() > 4 * Math.max(4, level.players().size())) sent.clear();
@@ -381,6 +391,11 @@ public final class PlanetWeather extends SavedData {
 
     /** The cells round a position, with the snow line set by the temperature model at that column. */
     public static WeatherSnapshot snapshot(ServerLevel level, Atmosphere a, Atmosphere.State s, double px, double pz) {
+        return snapshot(level,a,s,px,pz,null);
+    }
+
+    private static WeatherSnapshot snapshot(ServerLevel level, Atmosphere a, Atmosphere.State s,
+                                            double px, double pz, @Nullable LocalWeather local) {
         Atmosphere.Grid g = a.grid;
         int rx = Math.clamp((int) Math.ceil(SNAPSHOT_RADIUS / g.cellX()), 2, 12), rz = Math.clamp((int) Math.ceil(SNAPSHOT_RADIUS / g.cellZ()), 2, 12);
         int cx = (int) Math.floor((px - g.x0()) / g.cellX()), cz = (int) Math.floor((pz - g.z0()) / g.cellZ());
@@ -391,6 +406,7 @@ public final class PlanetWeather extends SavedData {
         double air = WorldTemperature.of(level).air(bx, surface, bz).total();
         double localSnow = surface + (air - net.github.claraworlddom.serilis.common.world.temperature.TemperatureEffects.SNOW_BELOW) / ClimateModel.LAPSE_RATE;
         double offset = Math.clamp(localSnow - g.sample(s.snowY, px, pz), -400, 400);
+        if (local != null) return local.snapshot(a,s,LocalWeather.cell(px),LocalWeather.cell(pz),offset);
         float[] cover = new float[n], rain = new float[n], storm = new float[n], inst = new float[n], base = new float[n], top = new float[n],
                 snow = new float[n], wx = new float[n], wz = new float[n];
         for (int j = 0; j < h; j++) {

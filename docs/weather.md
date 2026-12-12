@@ -1,5 +1,10 @@
 # Weather
 
+## Regional weather • 12 December 2026
+
+When a forecast cell exceeds 2,048 blocks, nearby players share a 256-block grid. Each receives 33 × 33 cells on the existing weather channel. Wind transports local moisture, cloud and temperature fronts. Local condensation and showers affect server rain checks, cooling and the client view. The renderer adds moving gaps within coarse cells. The global map, wind and storm centres still come from the planet model. Initial planet sampling still takes time. Regional state follows players in memory and restarts from the coarse forecast on reload.
+
+
 Serilis worlds (every Serilis preset and planet size) have no vanilla weather: no global rain/snow/thunder cycle, no
 rain or snow drawn by biome, no vanilla cloud layer, no sky darkening from a world-wide rain level. Instead one moving
 atmosphere covers the whole planet and decides, place by place, the clouds, rain, snow and thunderstorms. This is the

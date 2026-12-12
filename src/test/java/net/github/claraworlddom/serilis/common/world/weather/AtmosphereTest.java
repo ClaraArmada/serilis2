@@ -26,6 +26,33 @@ class AtmosphereTest {
     }
 
     @Test
+    void localFrontIsSharedAcrossPlayersAndFollowsTheForecast() {
+        var grid = Atmosphere.Grid.forShape(new WorldShape(WorldShape.Projection.EQUIRECTANGULAR, 40_000_000, 2));
+        assertTrue(LocalWeather.needed(grid));
+        var samples = new Atmosphere.SurfaceSample[grid.cells()];
+        java.util.Arrays.fill(samples, flat(1, 8, 0, 40));
+        var model = new Atmosphere(grid, Atmosphere.Surface.of(grid, SEA_LEVEL, samples), TemperatureModel.Settings.EARTH, 42, QUIET);
+        var state = model.initial(0);
+        java.util.Arrays.fill(state.cover, 0.7f);
+        java.util.Arrays.fill(state.rh, 0.9f);
+        java.util.Arrays.fill(state.rain, 2f);
+        var local = new LocalWeather();
+        var windows = java.util.List.of(new LocalWeather.Window(0,0), new LocalWeather.Window(4,0));
+        local.update(model,state,windows,42);
+        var first = local.snapshot(model,state,0,0,0);
+        var second = local.snapshot(model,state,4,0,0);
+        assertEquals(first.cover()[first.index(1,1)],second.cover()[second.index(1,1)]);
+        assertEquals(local.at(384,384).rain(),first.rain()[first.index(1,1)],1e-5);
+        assertNotEquals(first.cover()[0],first.cover()[100],1e-5);
+        assertNotNull(WeatherSnapshot.decode(first.encode()));
+        var before = local.at(128,128);
+        local.update(model,model.run(state,1),windows,42);
+        assertNotEquals(before,local.at(128,128));
+        local.update(model,state,java.util.List.of(),42);
+        assertNull(local.at(128,128));
+    }
+
+    @Test
     void advectionConservesAndWrapsAcrossTheSeam() {
         Atmosphere a = planet(i -> flat(1, 10, 0, 45), new Atmosphere.Params(Atmosphere.Params.DEFAULT.windScale(), 0, false, false));
         Atmosphere.State s = a.initial(0);
