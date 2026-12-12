@@ -1065,6 +1065,13 @@ adds inspiration for weather-aware vegetation, overcast illumination and mist ac
 It supplements PMWeather/PMWeatherCM1; a convincing rendered atmosphere alone does not establish physical simulation
 or replace the shared atmospheric-state and storm-validation work below.
 
+- 🔴 **Finer weather round players on big planets** (found 2026-12-10): the grid's 256 × 128 cap gives an
+  Earth-sized planet 156 km cells, so the 3,000 blocks of drawn cloud lie inside one cell: the sky is uniformly clear
+  or uniformly overcast, a seeded rain fills one cell, and the weather takes ~3 minutes to start (clear meanwhile). A
+  second, finer grid (~256-block cells) over the few hundred km round each player, nested in the coarse one (its
+  boundary and mean from the coarse cells, its own lifting from terrain), would give fronts, showers and cloud edges
+  there. A client-side subgrid texture (cloud detail from the coarse cell's cover, instability and wind) is a cheaper
+  first step.
 - 🔴 **One atmosphere from planet to storm:** represent broad circulation on a bounded coarse planetary grid, with
   regional refinement and limited active storm volumes. Track temperature, moisture, pressure and wind, with enough
   vertical structure to express stability, cloud bases and wind shear. Derive changing weather from transported

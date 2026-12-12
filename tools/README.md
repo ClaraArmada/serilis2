@@ -140,6 +140,11 @@ password out of the repository. Start `./gradlew runServer`, then:
   preview sample path, initial overview and final data checksum. Run each comparison in a separate process.
 - `AssembleTerrainBugChecks.ps1` verifies the completed client/unit/packaging artifacts and builds the visibility and
   preview report. Test hooks stay outside the ordinary mod jar.
+- `./gradlew -I tools/batch3-smoke.gradle runClient [-Pbatch3World=<save in build/reports/batch3-2026-12-10/client/saves>] [-Pbatch3Settle=ticks]`
+  (`client/Batch3Smoke.java`): with a world, the look-at panel, crusts round loaded chunks, the 2026-12-04 bug-report coast
+  and clouds; without, a fresh revision-13 world with each coast style, rock forms, dunes and smooth/rough land found by
+  `TectonicTerrain.landStyleProbe`, each shot at local noon (Serilis skies keep time by longitude). Output in
+  `build/reports/batch3-2026-12-10`.
 - `validate_assets.py build/generated/serilis-assets src/main/resources build/moddev/artifacts/minecraft-patched-<ver>.jar`
   — checks every model/texture reference resolves.
 - `resdiff.py before after` — semantic diff of two built resource trees.
