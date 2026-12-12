@@ -212,7 +212,7 @@ public final class GeoProbe {
     private static volatile Map<Block, RockType> rockBlocks;
 
     /** The rock a block is made of, if it is one of the rock blocks. */
-    static RockType rockOf(Block block) {
+    public static RockType rockOf(Block block) {
         Map<Block, RockType> map = rockBlocks;
         if (map == null) {
             map = new IdentityHashMap<>();

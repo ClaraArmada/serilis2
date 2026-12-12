@@ -61,7 +61,7 @@ public final class SerilisClientConfig {
             .comment("Longest side of the world-creation map. Lower values finish faster; final samples use the same terrain rules.")
             .defineInRange("preview.resolution", 256, 64, 1024);
     public static final ModConfigSpec.BooleanValue PREVIEW_PROGRESSIVE = BUILDER
-            .comment("Show the whole map at coarse resolution first, then refine to the selected resolution, reusing samples.")
+            .comment("Show a quick draft of the whole map first, then the full picture (the debug map's tiles at the preview's scale).")
             .define("preview.progressive", true);
     public static final ModConfigSpec.IntValue PREVIEW_THREADS = BUILDER
             .comment("Background workers for the world-creation map (0 = automatic: half the processor's threads, 2 to 6).",
@@ -166,7 +166,20 @@ public final class SerilisClientConfig {
                     "OFF, LOW (up to ~150 grains and puffs at once) or HIGH (up to ~600).")
             .defineEnum("wind.blownSand", BlownSand.HIGH);
 
+    /** The look-at panel (4 December 2026): off, on, or on with debug detail. */
+    public enum LookAt { OFF, ON, DEBUG }
+    public static final ModConfigSpec.EnumValue<LookAt> LOOK_AT = BUILDER
+            .comment("Look-at panel at the top of the screen: what the crosshair targets (block, fluid, organism, entity).",
+                    "OFF, ON, or DEBUG (adds the air, wind, weather, light, period, generator revision and coordinates;",
+                    "the server's debug lines need cheats). The look-at key cycles it and saves the choice here.")
+            .defineEnum("lookAt.mode", LookAt.ON);
+    public static final ModConfigSpec.IntValue LOOK_AT_RANGE = BUILDER
+            .comment("How far the look-at panel reaches, in blocks (0 = the player's block reach).")
+            .defineInRange("lookAt.range", 24, 0, 64);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
+    public static LookAt lookAt() { return SPEC.isLoaded() ? LOOK_AT.get() : LookAt.ON; }
+    public static int lookAtRange() { return SPEC.isLoaded() ? LOOK_AT_RANGE.getAsInt() : 24; }
     public static boolean cloudsEnabled() { return !SPEC.isLoaded() || CLOUDS_ENABLED.getAsBoolean(); }
     public static int cloudsDistance() { return SPEC.isLoaded() ? CLOUDS_DISTANCE.getAsInt() : 3000; }
     public static int cloudsSteps() { return SPEC.isLoaded() ? CLOUDS_STEPS.getAsInt() : 24; }

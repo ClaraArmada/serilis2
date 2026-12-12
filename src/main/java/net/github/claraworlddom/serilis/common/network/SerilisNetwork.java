@@ -14,8 +14,8 @@ public final class SerilisNetwork {
     public static void register(RegisterPayloadHandlersEvent event) {
         // optional: clients without the mod can still join; client handlers are registered in client code
         // (protocol 12, 3 December 2026: the organisms' look byte, kinds of life; protocol 13: the weather snapshot;
-        // protocol 14: the species divergence view)
-        event.registrar("14").optional()
+        // protocol 14: the species divergence view; protocol 15: the look-at panel)
+        event.registrar("15").optional()
                 .playToClient(WindPayload.TYPE, WindPayload.STREAM_CODEC)
                 .playToClient(WorldWrapPayload.TYPE, WorldWrapPayload.STREAM_CODEC)
                 .playToClient(GeoProbePayload.TYPE, GeoProbePayload.STREAM_CODEC)
@@ -37,6 +37,9 @@ public final class SerilisNetwork {
                 .playToServer(WeatherPayload.MapRequest.TYPE, WeatherPayload.MapRequest.STREAM_CODEC, WeatherPayload.MapRequest::handle)
                 // (protocol 14, 3 December 2026) the species divergence view
                 .playToClient(DivergencePayload.TYPE, DivergencePayload.STREAM_CODEC)
-                .playToServer(DivergencePayload.Request.TYPE, DivergencePayload.Request.STREAM_CODEC, DivergencePayload.Request::handle);
+                .playToServer(DivergencePayload.Request.TYPE, DivergencePayload.Request.STREAM_CODEC, DivergencePayload.Request::handle)
+                // (protocol 15, 4 December 2026) the look-at panel's server-side values
+                .playToClient(LookAtPayload.TYPE, LookAtPayload.STREAM_CODEC)
+                .playToServer(LookAtPayload.Request.TYPE, LookAtPayload.Request.STREAM_CODEC, LookAtPayload.Request::handle);
     }
 }

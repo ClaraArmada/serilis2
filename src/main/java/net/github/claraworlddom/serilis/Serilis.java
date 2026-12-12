@@ -46,6 +46,7 @@ public class Serilis
         net.github.claraworlddom.serilis.common.test.TemperatureGameTests.register(bus);
         net.github.claraworlddom.serilis.common.test.BenthicGameTests.register(bus);
         net.github.claraworlddom.serilis.common.test.WeatherGameTests.register(bus);
+        net.github.claraworlddom.serilis.common.test.LookAtGameTests.register(bus);
 
         container.registerConfig(ModConfig.Type.CLIENT, SerilisClientConfig.SPEC);
         container.registerConfig(ModConfig.Type.SYNCED, SerilisConfig.SPEC);

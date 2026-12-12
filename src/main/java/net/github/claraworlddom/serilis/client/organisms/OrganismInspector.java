@@ -85,9 +85,17 @@ public final class OrganismInspector {
 
     /** The nearest organism (snapshot id) the ray from the eye meets, testing each part's bounding sphere. */
     static int pick(Vec3 eye, Vec3 look) {
+        return pick(eye, look, RANGE, null);
+    }
+
+    /**
+     * The nearest organism (snapshot id; {@link Integer#MIN_VALUE} for none) the ray from the eye meets within
+     * {@code range}, testing each part's bounding sphere; its distance along the ray goes to {@code distance[0]}.
+     */
+    public static int pick(Vec3 eye, Vec3 look, double range, double @org.jspecify.annotations.Nullable [] distance) {
         ClientOrganisms.Snapshot s = ClientOrganisms.latest();
         int best = Integer.MIN_VALUE;
-        double bestT = RANGE;
+        double bestT = range;
         for (int i = 0; i < s.count(); i++) {
             double x = s.xyz()[i * 3], y = s.xyz()[i * 3 + 1], z = s.xyz()[i * 3 + 2];
             int parts = s.partCount()[i];
@@ -114,7 +122,22 @@ public final class OrganismInspector {
                 }
             }
         }
+        if (distance != null) distance[0] = bestT;
         return best;
+    }
+
+    /** Where an organism of the client's latest snapshot is (null if it isn't in it). */
+    public static @org.jspecify.annotations.Nullable Vec3 position(int id) {
+        ClientOrganisms.Snapshot s = ClientOrganisms.latest();
+        int i = s.index().getOrDefault(id, -1);
+        return i < 0 ? null : new Vec3(s.xyz()[i * 3], s.xyz()[i * 3 + 1], s.xyz()[i * 3 + 2]);
+    }
+
+    /** An organism's size (blocks across, as the snapshot carries it) and part count; null if it isn't in the snapshot. */
+    public static float @org.jspecify.annotations.Nullable [] shape(int id) {
+        ClientOrganisms.Snapshot s = ClientOrganisms.latest();
+        int i = s.index().getOrDefault(id, -1);
+        return i < 0 ? null : new float[]{s.size()[i], s.partCount()[i]};
     }
 
     private static void bar(GuiGraphicsExtractor g, Font font, int x, int y, int w, String label, float value, float max, int colour) {

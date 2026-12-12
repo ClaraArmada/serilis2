@@ -1190,6 +1190,11 @@ or replace the shared atmospheric-state and storm-validation work below.
   semi-arid country) instead of 85% of all dry ground, with edges off the 128-block climate grid; distant terrain draws
   crusts and moss (the dark squares round seen chunks); crusts spread only inside their patches and only when wet
   (rain, or dew by humidity). Revisions 0-12 unchanged.
+- 2026-12-04 — Look-at panel (`docs/look-at.md`; network protocol 15): a compact panel at the top centre naming what
+  the crosshair targets (blocks, fluids seen from outside, organisms by their parts' spheres, entities), with block
+  state, rock, melt, water temperature and chemistry, species and condition from the server (rate-limited, only while
+  on); K cycles off/on/debug detail (air, wind, weather, light, period, revision, coordinates), G picks the target into
+  the hotbar (creative: block item, fluid bucket, spawn egg; survival: vanilla pick).
 - 2026-12-03 — Water acidity: the carbonate system in the water chemistry (`docs/water-chemistry.md#carbonate-chemistry-ph-and-saturation-3-december-2026`,
   `docs/organisms.md#acid-water-shells-and-skeletons-3-december-2026`; water format 2, format 1 loads). DIC and
   carbonate alkalinity per cell, transported with the rest, give pH, pCO2 and the saturation of calcite and aragonite
