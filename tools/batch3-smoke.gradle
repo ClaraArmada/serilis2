@@ -6,6 +6,7 @@ gradle.projectsEvaluated {
         gameDirectory = root.file('build/reports/batch3-2026-12-10/client')
         systemProperty 'serilis.batch3Smoke', root.file('build/reports/batch3-2026-12-10').absolutePath
         if (root.hasProperty('batch3World')) systemProperty 'serilis.batch3World', root.property('batch3World')
+        if (root.hasProperty('qualification')) systemProperty 'serilis.qualification', root.property('qualification')
         jvmArgument '-Xmx2200m'
         if (root.hasProperty('batch3Settle')) systemProperty 'serilis.batch3Settle', root.property('batch3Settle')
     }

@@ -836,20 +836,14 @@ failure; add moving collapse bodies later, then connect them to large events.
   seamount vent fields; a sheeted-dike/magma-lens section under mid-ocean ridges.
 
 ### Organisms and currents (next)
-- 🟢 **In-game qualification**: shaders, instanced draw and interpolation in a client; organisms at scale near players.
-- 🟡 **Ocean currents, for real** (the current field is a placeholder: smooth gyres, depth fade, tidal sloshing):
-  wind-driven surface circulation from the climate's winds (Ekman drift, western boundary currents), density-driven
-  flow from temperature and salinity (thermohaline overturning, upwelling and downwelling at coasts and fronts),
-  tides from basin geometry (amplified in bays and straits, tidal races), river plumes, and currents that carry
-  heat, nutrients, larvae and floating mats. Shared with the planned atmosphere and weather; a coarse cached field per
-  basin, sampled cheaply.
-- 🟡 **Dissolved nutrients**: dissolved organic matter, oxygen and plankton are done ([water chemistry](docs/water-chemistry.md),
-  2026-12-03): carried by the currents, fed by decay and waste, taken in passively by organisms. Still to do: nitrate,
-  phosphate and iron (plankton grows on an implicit background now), rivers carrying and bringing them, upwelling,
-  hydrogen sulfide in anoxic water, a day and night swing in production (the water temperature is now real:
-  [temperature](docs/temperature.md)).
+- 🟢 **Organism rendering and load** measured in a [client tank](docs/batch3-qualification.md). Check
+  mixed body plans in open water and interpolation during camera movement.
+- 🟡 **Ocean circulation and nutrients** now use climate wind, density gradients, coastal vertical transport,
+  geometry-modulated tides and transported nitrate, phosphate and iron. Compare against basin circulation,
+  western boundary currents and tidal races. Salinity is estimated. Hydrogen sulfide and a day/night
+  production cycle remain open.
 - 🟢 Organisms: senses of neighbours and direction (light, food gradients, chemotaxis) so networks can steer; predation;
-  recombination; natural seeding; pushing by players and entities; food bookkeeping saved with the world.
+  recombination; monitor natural Ediacaran founders; pushing by players and entities; food bookkeeping saved with the world.
 - 🔴 **Nervous systems** (deferred: other priorities first). A fast spiking controller behind the same `MuscleControl`
   interface, inspired by the ANS (grown from the genome, regional, local learning, value from the body) but cheap
   enough for thousands of organisms. Bodies and muscles stay as they are; the gene network stays the slow, hormonal
@@ -1016,9 +1010,7 @@ failure; add moving collapse bodies later, then connect them to large events.
   hyphae and decomposing enzymes: see Done).
 - 🟢 Detritus carried by currents and turbidity flows; oil and coal from buried black shale and peat (buried
   detritus compacting into black shale, mudstone, limestone and peat is done: see Done, 3 December 2026).
-- 🟢 **Thrombolites** (clotted, unlaminated microbialites) as the Ediacaran's rising reef builders beside
-  stromatolites, and dead/sub-fossil heads on raised shorelines of hypersaline lagoons (Hamelin Pool's old beach
-  ridges) now that `biogenic/fossil_stromatolite_head` exists.
+- 🟢 Check new Ediacaran thrombolite patches in play. Add dead heads to raised hypersaline lagoon shorelines.
 - 🟢 Mats and stromatolites, next: living stromatolites growing (a layer a long while), mats on ceilings and overhangs,
   flow (currents) as a condition for wall mats, grazers stripping mats, generation placing wall mats on cliffs.
 
@@ -1065,13 +1057,9 @@ adds inspiration for weather-aware vegetation, overcast illumination and mist ac
 It supplements PMWeather/PMWeatherCM1; a convincing rendered atmosphere alone does not establish physical simulation
 or replace the shared atmospheric-state and storm-validation work below.
 
-- 🔴 **Finer weather round players on big planets** (found 2026-12-10): the grid's 256 × 128 cap gives an
-  Earth-sized planet 156 km cells, so the 3,000 blocks of drawn cloud lie inside one cell: the sky is uniformly clear
-  or uniformly overcast, a seeded rain fills one cell, and the weather takes ~3 minutes to start (clear meanwhile). A
-  second, finer grid (~256-block cells) over the few hundred km round each player, nested in the coarse one (its
-  boundary and mean from the coarse cells, its own lifting from terrain), would give fronts, showers and cloud edges
-  there. A client-side subgrid texture (cloud detail from the coarse cell's cover, instability and wind) is a cheaper
-  first step.
+- 🔴 **Big-planet weather** now has moving client cloud detail and a shared 256-block weather grid near
+  players when planetary cells exceed 2,048 blocks. Check Earth-scale storms in play, reduce initial grid
+  startup time and extend the regional area beyond the immediate player neighbourhood.
 - 🔴 **One atmosphere from planet to storm:** represent broad circulation on a bounded coarse planetary grid, with
   regional refinement and limited active storm volumes. Track temperature, moisture, pressure and wind, with enough
   vertical structure to express stability, cloud bases and wind shear. Derive changing weather from transported

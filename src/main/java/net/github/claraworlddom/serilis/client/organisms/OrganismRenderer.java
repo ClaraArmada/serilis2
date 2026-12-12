@@ -84,7 +84,8 @@ public final class OrganismRenderer {
     public static RenderPass afterOpaque(RenderPass pass, RenderTarget target, CameraRenderState camera) {
         ClientOrganisms.Snapshot latest = ClientOrganisms.latest();
         if (latest.count() == 0) {
-            drawn = 0;
+            drawn = drawnParts = 0;
+            prepareNanos = 0;
             return pass;
         }
         pass.close();

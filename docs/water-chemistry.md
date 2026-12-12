@@ -63,10 +63,9 @@ so a closed body of materialised water keeps its totals exactly (tested).
 - **Mixing** across faces, by the area of water they share: sideways 6 times the smaller cell a day (eddies); up and
   down 6 a day within the wind-mixed surface layer (faces less than 10 blocks deep) and 0.05 a day below it
   (stratified water). Slow vertical mixing is what lets deep, enclosed water go hypoxic.
-- **Advection** by the current field (`Currents`: gyres and tides), sideways and upwind: a cell sends its water
-  downstream in proportion to the current through each open face; water carried out of the field goes to the
-  background, water carried in from upstream background brings the profile. The placeholder current knows nothing of
-  coasts, so water carried into a wall would heap up there; instead each cell keeps count of the water it gained or
+- **Advection** uses the shared current through open faces, including vertical motion. Water leaving
+  the active field goes to the background and upstream background water brings its profile. To account
+  for walls and imbalances in sampled velocities, each cell keeps count of the water it gained or
   lost and sends the difference on to (or draws it from) its open neighbours, at the true concentrations. A uniform
   field stays uniform and nothing is created. Each update a cell gives at most a quarter of the water it holds across each face, and a
   neighbour gives at most half of what it holds to make up a shortfall (the rest waits for the next update), so a
@@ -287,8 +286,7 @@ and its cell asked for.
 - Organisms breathe (`breathe`), filter (`filter`) and absorb through their skin since 3 December 2026, and
   phototrophs among them add oxygen (see [organisms](organisms.md#oxygen)); detritus rotting doesn't take its oxygen
   from the field layer by layer (its demand is a steady rate from the census, and each rotted layer adds DOM).
-- No day and night (producers use daily mean light, so lit cells can sleep); no nitrate, phosphate or iron; no
-  hydrogen sulfide in anoxic water; rivers don't carry or bring anything; the current is the placeholder.
+- Producers still use daily mean light. Anoxic water has no hydrogen sulfide model.
 - Background water is assumed ventilated: a big open sea far from anything never goes hypoxic.
 - Living stromatolites, algal mats and nodules don't tick, so their cells join the field only when something nearby
   (or a `production` call) materialises them.

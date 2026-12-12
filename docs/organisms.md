@@ -1305,18 +1305,19 @@ dissolve; a periostracum slows dissolution (7% lost against 28%); a soft body at
   (on), `organismDetailRange` (128), `organismMaxStations` (4) and `organismStationMaxRadius` (48). A lowered cap
   trims saved genomes when they load.
 
-## Currents (placeholder)
-`Currents`: slow gyres from a smooth stream function (divergence-free), strongest at the surface and fading over ~24
-blocks of depth (up to ~0.03 blocks/tick), plus weak tidal sloshing on a 10-minute period.
-- **Coasts** (3 December 2026): the stream function is damped to nothing towards the shore (× a smooth step from 0 on
-  land to 1 at 12 blocks of water, from the heightmaps), so the flow stays divergence-free but runs along coasts
-  instead of into them, at most 0.06 blocks a tick where steep coasts squeeze it into a jet; the tide sloshes less in
-  the shallows. Before, the gyres ran straight into land and pressed whatever drifted against the shore: this, not the
-  organisms, was why cubes hugged coasts and corners (a bug, not an adaptation). Passive tracers in a round lake: 76%
-  ended within 6 blocks of the shore before, 18% after (the band is 20% of the lake; `BodyAuditTest`).
-- **Vertical drift** now fades to nothing at the surface and the floor (a mid-water profile, 4 f (1 − f) over the
-  water column), so it no longer pins drifters to either. Flowing water (rivers,
-falls) adds its own flow. The real ocean model is on the roadmap.
+## Currents
+
+Organisms sample the [water chemistry circulation](water-chemistry.md). Climate winds drive the surface,
+temperature and estimated salinity drive shear, and shelter increases tidal motion. Offshore transport
+induces coastal upwelling. Local depth and wet neighbours constrain movement. Generators without a Serilis
+climate still use the seeded stream function, damped in shallow water, with a ten-minute tidal cycle.
+Vertical drift follows a mid-water profile that falls to zero at the floor and surface. Rivers and falls
+add their own fluid velocity. The client tank observations are in [Batch 3 checks](batch3-qualification.md).
+
+The fallback field's December 3 coast correction reduced the share of passive tracers ending within
+six blocks of the shore from 76% to 18% in a circular lake (20% shore area, `BodyAuditTest`). That
+measurement applies to the fallback stream function. The new climate-driven circulation needs its own
+long-term tracer study.
 
 ## Commands
 `/serilis organisms spawn <count> [radius] [blob|cluster|worm|paddler|radial|...] [asexual|sexual]` (founders, in water only,
