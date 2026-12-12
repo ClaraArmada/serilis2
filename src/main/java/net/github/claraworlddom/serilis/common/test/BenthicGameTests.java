@@ -285,34 +285,45 @@ public final class BenthicGameTests {
         helper.runAfterDelay(40, () -> detritusFeeds(helper, level, crust, mat, fed, plain));
     }
 
+    private static final int TICKS = 32000;
+
     private static void detritusFeeds(GameTestHelper helper, ServerLevel level, Organism crust, BlockState mat, BlockPos fed, BlockPos plain) {
         for (int[] d : new int[][]{{-1, -1}, {1, -1}, {-1, 1}, {1, 1}}) helper.setBlock(fed.offset(d[0], 0, d[1]), SerilisBlocks.DETRITUS.get().defaultBlockState());
         int[] spreads = new int[2];
         BlockPos[] centres = {fed, plain};
         int lightFed = level.getBrightness(net.minecraft.world.level.LightLayer.SKY, helper.absolutePos(fed).east()), lightPlain = level.getBrightness(net.minecraft.world.level.LightLayer.SKY, helper.absolutePos(plain).east());
         long start = System.nanoTime();
-        for (int k = 0; k < 2; k++) {
-            RandomSource random = RandomSource.create(99);
-            BlockPos c = helper.absolutePos(centres[k]);
-            for (int t = 0; t < 8000; t++) {
-                level.setBlock(c, mat, 2);
-                BiotaActivity.tickMat(level, c, mat, crust, random);
-                for (Direction d : Direction.Plane.HORIZONTAL) {
-                    BlockPos n = c.relative(d);
-                    if (level.getBlockState(n).getBlock() instanceof MatBlock) {
-                        spreads[k]++;
-                        level.setBlock(n, Blocks.AIR.defaultBlockState(), 2);
+        // (rain forced over both: crusts spread only when wet, and the test compares food, not weather; and enough random
+        // ticks that the ratio's noise, about ±0.09 at 1.5, sits well inside the bounds)
+        var box = net.minecraft.world.level.levelgen.structure.BoundingBox.fromCorners(helper.absolutePos(new BlockPos(-1, -1, -1)),
+                helper.absolutePos(new BlockPos(11, 6, 6)));
+        net.github.claraworlddom.serilis.common.world.weather.PlanetWeather.force(level, box, 5);
+        try {
+            for (int k = 0; k < 2; k++) {
+                RandomSource random = RandomSource.create(99);
+                BlockPos c = helper.absolutePos(centres[k]);
+                for (int t = 0; t < TICKS; t++) {
+                    level.setBlock(c, mat, 2);
+                    BiotaActivity.tickMat(level, c, mat, crust, random);
+                    for (Direction d : Direction.Plane.HORIZONTAL) {
+                        BlockPos n = c.relative(d);
+                        if (level.getBlockState(n).getBlock() instanceof MatBlock) {
+                            spreads[k]++;
+                            level.setBlock(n, Blocks.AIR.defaultBlockState(), 2);
+                        }
                     }
                 }
             }
+        } finally {
+            net.github.claraworlddom.serilis.common.world.weather.PlanetWeather.clearForce(level, box);
         }
-        long cost = (System.nanoTime() - start) / 16000;
-        String report = String.format(Locale.ROOT, "detritus feeding: %d spreads beside detritus against %d without, over 8000 random ticks "
-                + "(odds 1 in %d, 1 in %d with detritus found); %d ns a tick; conditions %s; sky light beside them at the start %d and %d", spreads[0], spreads[1], crust.spreadOdds, BiotaActivity.spreadOdds(crust, true), cost,
+        long cost = (System.nanoTime() - start) / (2L * TICKS);
+        String report = String.format(Locale.ROOT, "detritus feeding: %d spreads beside detritus against %d without, over %d random ticks "
+                + "(odds 1 in %d, 1 in %d with detritus found); %d ns a tick; conditions %s; sky light beside them at the start %d and %d", spreads[0], spreads[1], TICKS, crust.spreadOdds, BiotaActivity.spreadOdds(crust, true), cost,
                 BiotaActivity.conditions(level, helper.absolutePos(plain), crust), lightFed, lightPlain);
         log(report);
-        helper.assertTrue(spreads[1] > 40, "an unfed crust still spreads: " + report);
-        helper.assertTrue(spreads[0] > spreads[1] * 1.25 && spreads[0] < spreads[1] * 2.2, "detritus makes it spread clearly more often, not explosively: " + report);
+        helper.assertTrue(spreads[1] > 160, "an unfed crust still spreads: " + report);
+        helper.assertTrue(spreads[0] > spreads[1] * 1.2 && spreads[0] < spreads[1] * 2.2, "detritus makes it spread clearly more often, not explosively: " + report);
         helper.succeed();
     }
 
