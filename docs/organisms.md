@@ -1723,8 +1723,9 @@ keep their five kind histories (the header now says how many).
 - The angle a joint gives under its load is quasi-static (small-deflection beam), and only a hinge's own axis bends.
 - One-part organisms don't use the developing-size genes (their body grows as a whole).
 - No neurons yet: fast, long-range, synchronised muscle control waits for the neuron controller.
-- No natural spawning of animals (barren and alive worlds alike start without them); in the Early Ediacaran clusters
-  nucleate on mats near players.
+- In the Early Ediacaran, fronds, Dickinsonia and Tribrachidium can settle near dense mats in oxygenated
+  salt water at least three blocks deep, at 1–32 °C. Only fronds settle below 20 blocks. The game uses this
+  one period to represent the wider Ediacaran fauna. Founders share local density limits with other settlers.
 - The regional (abstract) model reads cell profiles and feeding modes (3 December 2026, above) but not oxygen,
   holding against currents, stranding or temperature windows; a settled animal grazes there as a roaming one would.
 - Attachment is to the floor only (not walls or other organisms); one-part bodies' contact is their underside when

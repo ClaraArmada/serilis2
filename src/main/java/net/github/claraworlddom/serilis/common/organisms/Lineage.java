@@ -364,4 +364,13 @@ public enum Lineage {
         for (Lineage l : values()) if (l.id().equals(id)) return l;
         return null;
     }
+
+    /** Eligible Ediacaran body plan before the mat and density checks, or null. */
+    public static String animalPlan(Lineage.Site site, Period period, double roll) {
+        if (period != Period.EARLY_EDIACARAN || !site.water() || !site.salt() || site.depth() < 3
+                || site.oxygen() < 0.3 || site.temperature() < 1 || site.temperature() > 32
+                || site.substrate() == Organism.Substrate.NONE) return null;
+        if (site.depth() > 20 || roll < 0.33) return "frond";
+        return roll < 0.67 ? "dickinsonia" : "tribrachidium";
+    }
 }

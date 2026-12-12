@@ -165,10 +165,17 @@ public final class NaturalSpawning {
             if (l.terrestrial() == site.water() || !l.spawnsIn(site, period)) continue;
             total += weights[k] = l.weight();
         }
+        // The named body plans represent the broader Ediacaran assemblage in our
+        // single Ediacaran time slice. Use the same settlement and density gates.
+        String animal = period == Period.EARLY_EDIACARAN ? Lineage.animalPlan(site, period, random.nextDouble()) : null;
+        double animalWeight = animal == null ? 0 : 0.65;
+        total += animalWeight;
         if (total <= 0) return miss("no kind suits " + site);
         double r = random.nextDouble() * total;
-        Lineage pick = Lineage.NATURAL[0];
-        for (int k = 0; k < weights.length; k++) {
+        boolean founder = r < animalWeight;
+        r -= animalWeight;
+        Lineage pick = Lineage.UNSPECIFIED;
+        for (int k = 0; !founder && k < weights.length; k++) {
             if (weights[k] <= 0) continue;
             pick = Lineage.NATURAL[k];
             if ((r -= weights[k]) < 0) break;
@@ -192,6 +199,7 @@ public final class NaturalSpawning {
         // choanoflagellate colonies swim in the open water above the floor
         if (pick == Lineage.CHOANOFLAGELLATE && site.depth() > 2) py += random.nextDouble() * (site.depth() - 2);
         lastMiss = "";
+        if (founder) return population.spawn(px, py, pz, random.nextDouble(), animal);
         return population.seed(pick, px, py, pz, (float) site.temperature(), !site.water());
     }
 
