@@ -117,6 +117,9 @@ public final class TectonicTerrain {
     private final Geology erosionGeology;
     private final CoastalLandforms coasts;
     private final @org.jspecify.annotations.Nullable Volcanism volcanoes;
+    private final @org.jspecify.annotations.Nullable LandStyle landStyle;
+    private final ClimateModel climate;
+    private final @org.jspecify.annotations.Nullable AeolianLandforms aeolian;
     private final LossyCache<Double> resistance = new LossyCache<>(1 << 12, this::computeResistance);
     private final TerrainNoise noise;
     private final ErosionFilter erosion;
@@ -216,6 +219,10 @@ public final class TectonicTerrain {
         this.erosionGeology = new Geology(this, seaLevel);
         this.coasts = new CoastalLandforms(this, erosionGeology, seaLevel);
         this.volcanoes = hasVolcanism() ? new Volcanism(this, seaLevel) : null;
+        this.landStyle = variedLand() ? new LandStyle(this) : null;
+        // one climate per terrain: every ClimateModel made for it later shares its (pure) caches
+        this.climate = new ClimateModel(this, seaLevel);
+        this.aeolian = variedLand() ? new AeolianLandforms(this, climate, seaLevel) : null;
     }
 
     public long seed() {
@@ -248,6 +255,58 @@ public final class TectonicTerrain {
     public boolean deepBasement() {
         return generationRevision == 2 || generationRevision == 4 || generationRevision == 6 || generationRevision == 8 || generationRevision == 10
                 || generationRevision == 12 || generationRevision == 14;
+    }
+
+    /**
+     * Revisions 13 and 14 (4 December 2026) vary the land by region ({@link LandStyle}): coasts by tectonic setting,
+     * sediment supply, wave energy and drowning (smooth strands, archipelagos, cliffed, barrier-lagoon and deltaic
+     * coasts); smooth worn plains against rough dissected country; inselbergs, kopjes, mesas and buttes where bare
+     * rock stands out; and wind-shaped ground in dry, windy places ({@link AeolianLandforms}: dunes by wind regime,
+     * yardangs, sand sheets, desert pavement, wind-stripped rock and loess).
+     */
+    public boolean variedLand() { return generationRevision >= 13; }
+
+    /** The terrain's own climate (its caches are shared with every {@link ClimateModel} made for this terrain). */
+    ClimateModel sharedClimate(int seaLevel) {
+        ClimateModel shared = climate;
+        return shared != null && seaLevel == this.seaLevel ? shared : null;
+    }
+
+    LandStyle landStyle() { return landStyle; }
+
+    /** Coast style weights at a point (revision 13+; see {@link LandStyle#coastWeights}), the same sampleParts uses. */
+    double[] coastStyleAt(double x, double z) {
+        Vec p = shape.surfacePoint(x, z);
+        double[] regions = blendedRegions(surfaceWarp(p, REGION_WARP_SCALE, REGION_WARP, 3, SALT_REGION_WARP));
+        BoundaryEffect boundary = boundaries(plates(p), p);
+        return landStyle.coastWeights(p, shape.latitude(x, z), boundary.mountain(),
+                regions[4 + LandformRecipe.WORN_SHIELD.ordinal()], regions[4 + LandformRecipe.CLASTIC_BASIN.ordinal()]);
+    }
+
+    AeolianLandforms aeolian() { return aeolian; }
+
+    /**
+     * Diagnostics for revision 13+ (null before): the coast style weights (strand, archipelago, cliffed, barrier,
+     * deltaic), then the smooth and rough texture weights, the rock-form height, and the wind's activity, sand supply
+     * and directionality.
+     */
+    public double @org.jspecify.annotations.Nullable [] landStyleProbe(double x, double z) {
+        if (landStyle == null) return null;
+        Vec p = shape.surfacePoint(x, z);
+        double[] regions = blendedRegions(surfaceWarp(p, REGION_WARP_SCALE, REGION_WARP, 3, SALT_REGION_WARP));
+        BoundaryEffect boundary = boundaries(plates(p), p);
+        double shield = regions[4 + LandformRecipe.WORN_SHIELD.ordinal()], clastic = regions[4 + LandformRecipe.CLASTIC_BASIN.ordinal()];
+        double[] coast = landStyle.coastWeights(p, shape.latitude(x, z), boundary.mountain(), shield, clastic);
+        double texture = landStyle.texture(p, boundary.mountain(), shield, clastic);
+        AeolianLandforms.Field wind = aeolian.field(x, z);
+        double[] out = java.util.Arrays.copyOf(coast, coast.length + 6);
+        out[coast.length] = LandStyle.smoothWeight(texture);
+        out[coast.length + 1] = LandStyle.roughWeight(texture);
+        out[coast.length + 2] = landStyle.forms(x, z, null);
+        out[coast.length + 3] = wind.activity();
+        out[coast.length + 4] = wind.supply();
+        out[coast.length + 5] = wind.directionality();
+        return out;
     }
 
     /**
@@ -644,6 +703,13 @@ public final class TectonicTerrain {
             }
         }
         return best;
+    }
+
+    /** The landform recipe of the region at a column (revision 13+ rock forms), or null in deep-sea regions. */
+    LandformRecipe recipeAt(double x, double z) {
+        Region r = regionAt(x, z);
+        if (r.type() == RegionType.DEEP_SEA) return null;
+        return LandformRecipe.forProvince(erosionGeology.province(new Geology.ProvinceRef(provinceKey(r), r.type())));
     }
 
     /** The region whose cell contains the column, after the same warp the height function uses. */
@@ -1270,12 +1336,23 @@ public final class TectonicTerrain {
     }
 
     private double detailedHeight(double x, double z, double fx, double fz, double v00, double v10, double v01, double v11) {
+        return detailedHeight(x, z, fx, fz, v00, v10, v01, v11, true);
+    }
+
+    /**
+     * @param wind whether to add dunes and yardangs (revision 13+); the pond-bank checks leave them out: they only
+     *             ever raise the ground, so banks stay at least as high, and working out the climate there would cost
+     *             the routing dearly
+     */
+    private double detailedHeight(double x, double z, double fx, double fz, double v00, double v10, double v01, double v11, boolean wind) {
         double height = bilerp(fx, fz, v00, v10, v01, v11);
         double slopeX = TerrainNoise.lerp(fz, v10 - v00, v11 - v01) / SAMPLE_STEP;
         double slopeZ = TerrainNoise.lerp(fx, v01 - v00, v11 - v10) / SAMPLE_STEP;
         double slope = Math.sqrt(slopeX * slopeX + slopeZ * slopeZ);
         double amplitude = height >= seaLevel ? Math.clamp(0.8 + slope * 2.5, 0.8, 3.5) : 0.6;
         height += amplitude * noise.fbm(shape.surfacePoint(x, z), DETAIL_SCALE, 2, SALT_DETAIL);
+        // revision 13+: dunes and yardangs where the climate is dry and windy
+        if (wind && aeolian != null && height > seaLevel) height += aeolian.height(x, z, height, slope) * Math.sqrt(verticalScale) / 2;
         return height;
     }
 
@@ -1285,7 +1362,7 @@ public final class TectonicTerrain {
         int gx = Math.floorDiv(px, SAMPLE_STEP) * SAMPLE_STEP, gz = Math.floorDiv(pz, SAMPLE_STEP) * SAMPLE_STEP;
         return detailedHeight(px, pz, (px - gx) / (double) SAMPLE_STEP, (pz - gz) / (double) SAMPLE_STEP,
                 smoothedSample(gx, gz), smoothedSample(gx + SAMPLE_STEP, gz),
-                smoothedSample(gx, gz + SAMPLE_STEP), smoothedSample(gx + SAMPLE_STEP, gz + SAMPLE_STEP));
+                smoothedSample(gx, gz + SAMPLE_STEP), smoothedSample(gx + SAMPLE_STEP, gz + SAMPLE_STEP), false);
     }
 
     private double smoothedSample(int x, int z) {
@@ -1580,7 +1657,15 @@ public final class TectonicTerrain {
      * small bump, which would make their direction twitch.
      */
     private double[] computeErodedParts(double x, double z) {
-        double height = sample(x, z);
+        double height, smoothLand = 0;
+        if (landStyle != null) {
+            Sample parts = sampleParts(x, z);
+            double raw = parts.height();
+            height = glaciationStrength == 0 ? raw : TerrainNoise.lerp(glaciationStrength, raw, glaciers.sample(x, z, raw).height());
+            smoothLand = parts.smooth();
+        } else {
+            height = sample(x, z);
+        }
         double[] flow = flowGradient(x, z);
         double gx = flow[0], gz = flow[1];
         // gullies on land only, fading out towards the coast; deeper with taller relief
@@ -1593,6 +1678,8 @@ public final class TectonicTerrain {
         double strength = Math.max(land, canyons) * steepFade * Math.min(1, Math.sqrt(verticalScale) / 2)
                 * erosionStrength * smoothstep(flow[2]);
         if (strength > 0.01) strength *= 1.2 - 0.6 * resistance(x, z);
+        // (revision 13+) worn plains are barely dissected
+        if (smoothLand > 0) strength *= 1 - 0.55 * smoothLand;
         ErosionFilter.Sample result = erosion.sample(x, z, gx, gz, strength);
         double eroded = height + result.displacement();
         // gullies never cut land below sea level (sea-level pits far inland), and canyons never build islands
@@ -1604,7 +1691,10 @@ public final class TectonicTerrain {
      * One sample point: the full height, and the broad surface (regions and plate boundaries only, without mountain
      * relief, hills and seabed noise) that the erosion filter takes its flow direction from.
      */
-    record Sample(double height, double broad, double edifice) {
+    record Sample(double height, double broad, double edifice, double smooth) {
+        Sample(double height, double broad, double edifice) {
+            this(height, broad, edifice, 0);
+        }
     }
 
     /** Raw height at one sample point. */
@@ -1642,7 +1732,21 @@ public final class TectonicTerrain {
         elevation = TerrainNoise.lerp(coastBlend, elevation, coastDatum);
         BoundaryEffect boundary = boundaries(hood, p);
         elevation += boundary.elevation();
-        if (planetScaleRelief()) {
+        // revision 13+: regional coast style and land texture (see LandStyle)
+        LandStyle.Coast coast = null;
+        double smoothLand = 0, roughLand = 0;
+        if (landStyle != null) {
+            double shield = regions[4 + LandformRecipe.WORN_SHIELD.ordinal()], clastic = regions[4 + LandformRecipe.CLASTIC_BASIN.ordinal()];
+            double texture = landStyle.texture(p, boundary.mountain(), shield, clastic);
+            smoothLand = LandStyle.smoothWeight(texture);
+            roughLand = LandStyle.roughWeight(texture);
+            double near = LandStyle.coastReach(elevation);
+            if (near > 0) coast = landStyle.coast(p, shape.latitude(x, z), boundary.mountain(), shield, clastic, near);
+            double gain = LandStyle.textureGain(smoothLand, roughLand);
+            if (coast != null) gain = TerrainNoise.lerp(near, gain, coast.shortGain());
+            elevation += regionalRelief(p, gain);
+            elevation = coast != null ? coast.shoreface(elevation) : elevation + SHOREFACE_STEP * Math.tanh(elevation / SHOREFACE_WIDTH);
+        } else if (planetScaleRelief()) {
             elevation += regionalRelief(p);
             // the shoreface: waves plane shoals down to wave base and coastal plains build up just above the sea, so
             // little ground lies within a few metres of sea level and the coast is a line, not a land/water maze
@@ -1665,8 +1769,11 @@ public final class TectonicTerrain {
         double recipeWeight = land * (1 - Math.min(1, boundary.mountain() * 2));
         double hillWavelength = TerrainNoise.lerp(recipeWeight, 220, regions[2]);
         double hillAmplitude = TerrainNoise.lerp(recipeWeight, 1, regions[3]);
-        double hills = (planetScaleRelief() ? blendedHills(p, regions, recipeWeight) : noise.fbm(p, hillWavelength, 4, SALT_HILLS)) * hillAmplitude
-                * (3 + 14 * land) * TerrainNoise.lerp(land, 1, hillScale);
+        double hillNoise = planetScaleRelief() ? blendedHills(p, regions, recipeWeight) : noise.fbm(p, hillWavelength, 4, SALT_HILLS);
+        // (rough country around the mountain belts, not on them: their own relief stays as it was)
+        if (landStyle != null) hillNoise = landStyle.hills(p, hillNoise, smoothLand * land,
+                roughLand * land * (1 - Math.min(1, boundary.mountain() * 2)));
+        double hills = hillNoise * hillAmplitude * (3 + 14 * land) * TerrainNoise.lerp(land, 1, hillScale);
         double mountains = 0, spineRelief = 0;
         if (boundary.mountain() > 0.01) {
             double relief = mountainRelief(p, hood.hit().edgeDistance());
@@ -1693,8 +1800,10 @@ public final class TectonicTerrain {
             // Coastal plains and the inner shelf are built of young sediment, which buries the older hills: near sea
             // level the hills flatten, so the shore follows the broad (fractal) surface instead of every hilltop.
             double nearSea = 1 - smoothstep(Math.abs(elevation * verticalScale) / (COASTAL_PLAIN_RELIEF * roughness));
-            hills *= 1 - 0.75 * nearSea;
-            seabed *= 1 - 0.75 * nearSea;
+            // (revision 13+: how much is buried depends on the coast's style)
+            double burial = coast != null ? coast.burial() : 0.75;
+            hills *= 1 - burial * nearSea;
+            seabed *= 1 - burial * nearSea;
         }
         double height = seaLevel + (elevation + mountains) * verticalScale + (hills + seabed) * roughness;
         double terraces = 0;
@@ -1707,6 +1816,16 @@ public final class TectonicTerrain {
             terraces = plateau * (terraced - relative);
             height += terraces;
         }
+        // revision 13+: inselbergs, kopjes, mesas and buttes on land away from the mountain belts
+        double rockForms = 0;
+        if (landStyle != null && height > seaLevel + 3 && boundary.mountain() < 0.5) {
+            // not in the sea, nor on the young sediment of coastal plains
+            double ground = smoothstep((height - seaLevel - 3) / 12);
+            double layered = regions[4 + LandformRecipe.BEDDED_UPLAND.ordinal()] + regions[4 + LandformRecipe.CLASTIC_BASIN.ordinal()];
+            double rounded = regions[4 + LandformRecipe.WORN_SHIELD.ordinal()] + 0.12 * regions[4 + LandformRecipe.MIXED.ordinal()];
+            rockForms = landStyle.forms(x, z, rounded, layered, null) * ground * (1 - 2 * boundary.mountain()) * roughness / 2;
+            height += rockForms;
+        }
         if (parts != null) {
             parts[PART_REGIONS] = seaLevel + (broad - boundary.elevation()) * verticalScale;
             parts[PART_BOUNDARY] = boundary.elevation() * verticalScale;
@@ -1714,7 +1833,7 @@ public final class TectonicTerrain {
             // seamounts are part of the ocean-floor detail
             parts[PART_HILLS] = (elevation - broad - (structuralRelief() ? boundary.structure() : 0)) * verticalScale
                     + (hills + seabed) * roughness;
-            parts[PART_TERRACES] = terraces;
+            parts[PART_TERRACES] = terraces + rockForms;
             // structure: fold ridges, fault blocks, basins and the crest spine (also included in the mountain part)
             parts[PART_STRUCTURE] = ((structuralRelief() ? boundary.structure() : 0) + spineRelief) * verticalScale;
             parts[PART_MOUNTAINS] += (structuralRelief() ? boundary.structure() : 0) * verticalScale;
@@ -1722,7 +1841,7 @@ public final class TectonicTerrain {
         // volcanic edifices (revision 5+) sit on top of everything, and in the broad surface too, so gullies radiate
         double edifice = withVolcanoes && volcanoes != null ? volcanoes.apply(x, z, height) - height : 0;
         if (parts != null) parts[PART_VOLCANO] = edifice;
-        return new Sample(height + edifice, seaLevel + broad * verticalScale + edifice, edifice);
+        return new Sample(height + edifice, seaLevel + broad * verticalScale + edifice, edifice, smoothLand);
     }
 
     /**
@@ -1771,6 +1890,27 @@ public final class TectonicTerrain {
         for (double wavelength = REGION_SPACING / 2; wavelength >= REGIONAL_MIN_WAVELENGTH / 2; wavelength /= 2.03, octave++) {
             // fade the shortest octave in, so planets of every size get continuous amounts
             double weight = Math.min(1, Math.log(wavelength / (REGIONAL_MIN_WAVELENGTH / 2)) / Math.log(2.03));
+            sum += weight * amplitude * noise.noise(p.x() / wavelength, p.y() / wavelength, p.z() / wavelength, SALT_REGIONAL + octave * 1013);
+            amplitude *= REGIONAL_GAIN;
+        }
+        return sum;
+    }
+
+    /** Regional relief's octaves shorter than this (blocks) take the coast/texture gain (revision 13+). */
+    static final double REGIONAL_SHORT_WAVELENGTH = 24_000;
+
+    /**
+     * {@link #regionalRelief(Vec)} with the octaves below {@link #REGIONAL_SHORT_WAVELENGTH} multiplied by
+     * {@code shortGain} (revision 13+), phased in over two octaves: smooth plains and strands lose the small inlets,
+     * islands and knolls, archipelagos and rough country gain them.
+     */
+    private double regionalRelief(Vec p, double shortGain) {
+        double sum = 0, amplitude = REGIONAL_AMPLITUDE;
+        int octave = 0;
+        for (double wavelength = REGION_SPACING / 2; wavelength >= REGIONAL_MIN_WAVELENGTH / 2; wavelength /= 2.03, octave++) {
+            double weight = Math.min(1, Math.log(wavelength / (REGIONAL_MIN_WAVELENGTH / 2)) / Math.log(2.03));
+            double shortness = Math.clamp(Math.log(REGIONAL_SHORT_WAVELENGTH / wavelength) / Math.log(4), 0, 1);
+            weight *= 1 + (shortGain - 1) * shortness;
             sum += weight * amplitude * noise.noise(p.x() / wavelength, p.y() / wavelength, p.z() / wavelength, SALT_REGIONAL + octave * 1013);
             amplitude *= REGIONAL_GAIN;
         }
@@ -1907,7 +2047,15 @@ public final class TectonicTerrain {
         stages.add(new Stage("mountain relief", parts[PART_MOUNTAINS] - parts[PART_STRUCTURE], false,
                 String.format(java.util.Locale.ROOT, "strength %.2f", boundary.mountain())));
         stages.add(new Stage("hills and sea floor", parts[PART_HILLS], false, ""));
-        stages.add(new Stage("plateau terraces", parts[PART_TERRACES], false, ""));
+        stages.add(new Stage("plateau terraces", parts[PART_TERRACES], false, landStyle == null ? "" : "and rock forms"));
+        double[] style = landStyleProbe(x, z);
+        if (style != null) {
+            int dominant = 0;
+            for (int k = 1; k < LandStyle.COAST_STYLES; k++) if (style[k] > style[dominant]) dominant = k;
+            stages.add(new Stage("land style", 0, false, String.format(java.util.Locale.ROOT,
+                    "coast %s %.2f, smooth %.2f, rough %.2f, rock form %.0f, wind activity %.2f supply %.2f steady %.2f",
+                    LandStyle.COAST_NAMES[dominant], style[dominant], style[5], style[6], style[7], style[8], style[9], style[10])));
+        }
         if (volcanoes != null) {
             String volcano = describeVolcano(x, z);
             stages.add(new Stage("volcanic edifice", parts[PART_VOLCANO], false, volcano == null ? "" : volcano));

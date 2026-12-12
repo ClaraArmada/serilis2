@@ -179,7 +179,9 @@ public final class SurfaceFeatures {
             if (column.slope() > SCREE_SLOPE * 0.7) {
                 bed = Material.GRAVEL.with(rock.ordinal());
             } else if (column.sea()) {
-                if (depth <= 3 + 2 * Math.sqrt(v)) bed = Material.SAND.with(rock.sand().ordinal());
+                // revision 13+: deltaic coasts have muddy tidal flats and delta fronts
+                if (p.cover() == ColumnProfile.Cover.MUDFLAT) bed = soil(depth <= 3 ? SoilType.SILTY_CLAY : SoilType.SILT);
+                else if (depth <= 3 + 2 * Math.sqrt(v)) bed = Material.SAND.with(rock.sand().ordinal());
                 else if (depth <= 30 * v) bed = soil(SoilType.SILT);
                 else if (depth <= 160 * v) bed = soil(SoilType.CLAY);
                 else bed = soil(SoilType.RED_CLAY);
@@ -268,6 +270,42 @@ public final class SurfaceFeatures {
             } else if (column.random(43) < beach) {
                 p.cap(height, sand, sand, sand); // beach
                 looseChance = 0.004;
+            } else if (p.cover() != ColumnProfile.Cover.NONE) {
+                // revision 13+: ground decided by landform (wind, bare rock forms, tidal mud)
+                looseChance = 0.01;
+                switch (p.cover()) {
+                    case DUNES -> {
+                        p.cap(height, sand, sand, sand, sand);
+                        looseChance = 0;
+                    }
+                    case SAND_SHEET -> {
+                        p.cap(height, sand, sand);
+                        looseChance = 0.004;
+                    }
+                    case PAVEMENT -> {
+                        // a lag of stones the wind could not move, over the winnowed sand below
+                        p.cap(height, gravel, sand);
+                        looseChance = 0.08;
+                    }
+                    case BOULDERS -> {
+                        // corestones and talus around rock forms
+                        p.cap(height, gravel);
+                        looseChance = 0.07;
+                        boulderChance = 0.05;
+                    }
+                    case BARE_ROCK -> {
+                        looseChance = 0.02;
+                        boulderChance = 0.006;
+                    }
+                    case LOESS -> p.cap(height, soil(p.barren() ? SoilType.SILT : SoilType.SILTY_LOAM), soil(SoilType.SILT), soil(SoilType.SILT));
+                    case MUDFLAT -> {
+                        p.cap(height, soil(SoilType.SILTY_CLAY), soil(SoilType.SILT));
+                        looseChance = 0;
+                    }
+                    default -> {
+                        // yardangs: bare, wind-fluted rock
+                    }
+                }
             } else if (h < 0.16 && t > 10) {
                 p.cap(height, sand, sand, sand, sand); // desert
                 looseChance = 0.01;

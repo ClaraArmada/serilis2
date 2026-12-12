@@ -3,7 +3,8 @@ package net.github.claraworlddom.serilis.common.world.tectonic;
 import net.github.claraworlddom.serilis.common.world.tectonic.WorldShape.Vec;
 
 /**
- * A rough, static climate derived from the terrain: temperature, humidity and wind. It does not affect generation yet.
+ * A rough, static climate derived from the terrain: temperature, humidity and wind. Hydrology takes its humidity, and from
+ * generator revision 13 its wind and humidity shape wind-blown landforms ({@link AeolianLandforms}).
  * <p>
  * Wind and humidity are constant over {@link #CELL_SIZE}-block cells (groups of chunks); temperature is computed per
  * column because it depends strongly on altitude. Map directions: +x is east, -z is north. Pure Java, thread-safe.
@@ -74,8 +75,11 @@ public final class ClimateModel {
         this.seaLevel = seaLevel;
         this.noise = new TerrainNoise(terrain.seed() ^ 0x5DEECE66DL);
         this.temperatureOffset = terrain.period().temperatureOffset();
-        winds = new LossyCache<>(cacheCells, (x, unused, z) -> computeWind(x, z), ways);
-        humidities = new LossyCache<>(cacheCells, (x, unused, z) -> computeHumidity(x, z), ways);
+        // the ordinary model shares the terrain's own caches (the values are pure functions of the cell), so the
+        // generator, hydrology and wind-shaped landforms work each cell out once
+        ClimateModel shared = cacheCells == 1 << 12 && ways == 1 ? terrain.sharedClimate(seaLevel) : null;
+        winds = shared != null ? shared.winds : new LossyCache<>(cacheCells, (x, unused, z) -> computeWind(x, z), ways);
+        humidities = shared != null ? shared.humidities : new LossyCache<>(cacheCells, (x, unused, z) -> computeHumidity(x, z), ways);
     }
 
     public TectonicTerrain terrain() {

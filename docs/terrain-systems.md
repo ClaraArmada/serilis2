@@ -65,6 +65,43 @@ Not fixed: the routing grid's coastal ramp still lifts low ground on the land si
 across half a routing cell (about 20 km on Earth), so wide flat sea-level flats remain there, and land/sea mazes where
 the broad surface sits within a few blocks of sea level; see the roadmap.
 
+## Revision 13 additions: varied land (4 December 2026)
+
+The user, looking at an Earth-sized Early Ediacaran world (terrain seed −3229385190920398495, deep preset revision
+12): coasts were too uniform and too island-covered, lowlands all equally noisy, nothing showed the wind on bare
+land, and there were no large exposed rocks. Revisions 13 (Terran) and 14 (deep) add regional styles; the presets now
+use them. Code: `tectonic/LandStyle`, `tectonic/AeolianLandforms`, the style profiles in `CoastalLandforms`, ground
+covers in `TerrainSections.markCover` and `SurfaceFeatures.GROUND`. Mountain belts, volcanoes, rivers, caves and the
+existing rocky-coast profiles are unchanged; mountain relief is not touched by any of it.
+
+| Area | Revision 13 | Driven by |
+|---|---|---|
+| Coast styles | Five styles mixed by a softmax: **strand** (strong shoreface, coastal sediment buries 97% of hills near sea level, short regional octaves halved; a clean shoreface out to ~600 blocks with no islets), **archipelago** (drowned topography: hills kept, short octaves ×1.7, a weak shoreface: skerries and rias), **cliffed** (steep shoreface, land lifted ~14 blocks at the shore, full rocky cliff profile), **barrier** (a low sand island ~280 ± 130 blocks offshore, a lagoon 2–3 blocks deep behind it, tidal inlets), **deltaic** (a very flat plain just above the sea up to ~1,500 blocks inland, wide shallow tidal flats and delta front, mud). Strand, barrier and deltaic coasts lose most of the hard-rock cliff profile. | Plate-boundary relief (active margins), latitude (storm-belt wave energy, low equatorial swell, polar fjord/skerry coasts), shield and clastic-basin provinces (sediment supply), and slow noise for relative sea level and the rest. On the user's planet, near-sea-level samples: strand 18%, archipelago 23%, cliffed 25%, barrier 21%, deltaic 13% (`LandStyleTest` requires each between 3% and 50%). |
+| Land texture | A regional field from smooth (worn shields, sediment basins: hills traded for broad low swells, short regional octaves ×0.45, gullies 55% shallower) to rough (near mountain belts: sharp incised valleys from inverted ridged noise, short octaves ×1.4). | Provinces, mountain-belt proximity, slow noise. |
+| Rock forms | Bornhardts (inselbergs, 90–230 blocks across, up to 85 high, steep domes on a short apron), kopjes (18–40, rounded piles), mesas (140–320, flat cap, scarp, talus) and buttes (28–60). Bare rock on the forms, a gravel and boulder apron at their feet. Only on dry land above the coastal plain, away from mountain belts. | Lattice cells (640 and 200 blocks) with clustering and latitude dryness; domes weighted by shield provinces, mesas by flat-lying sedimentary ones, where each form stands. |
+| Wind | Transverse dunes (84-block spacing, gentle stoss, steep lee) where sand is plentiful and the wind steady; barchans (crescents, horns downwind) where it is scarce; linear dunes (190-block spacing) under two winds (the subtropical calm belts); crossing networks under variable winds; yardangs (32-block spacing) in low, soft, sand-starved ground; sand sheets, desert pavement (gravel lag over sand), bare wind-stripped rock on higher or sloping ground; loess (silt) on the moister margin. Up to ~6–10 blocks; never digs hollows. 16 fixed orientations blended by wind direction, blended across the east-west seam. | `ClimateModel` wind and humidity on a 64-block lattice: activity = dryness × (0.35 + 0.65 windiness) (barren worlds below humidity 0.29, living worlds only deserts below 0.24), a sand-supply field, directionality from the circulation band; field edges warped and dithered so they don't follow the climate's 128-block cells. Microbial crusts stay off moving sand. |
+
+Before/after renders are in `build/reports/terrain2-2026-12-04/` (`compare-*.png`: revision 12 left, 14 right;
+`after-*` alone for forms and dunes, which have no before). `EarthGeo style` colours the coast styles and textures;
+`EarthGeo exact` draws exact columns (dunes); `TectonicTerrain.explain` has a "land style" line. Revisions 0–12 are
+checksum-identical (`RevisionChecksum` seed 42 for 0–12, `EarthChecksum` on the user's planet for 11 and 12, alive
+and barren; `RevisionChecksumTest` keeps 1, 3, 9–12 pinned). The climate's wind and humidity caches are now shared by
+every `ClimateModel` of a terrain (values unchanged).
+
+Reference scenes (`docs/reference-scenes.tsv`, revision 11 against 13, `Scenes compare`): mountain scenes keep their
+heights (range spine mean change 0.03 blocks, snow chutes 0.03, seam 0.4, second fold belt 0.3, first fold belt 3.1);
+the fault-block, river and coast scenes change by 5–9 blocks on average (coast styles, texture), with their faults,
+rivers, cliffs and sea caves still in place. Planet land fraction on the user's seed is unchanged (13%).
+
+Physical-width profiles (barrier islands, strand shorefaces, deltaic flats) follow the routed shoreline from
+`CoastalLandforms`; on an Earth-sized planet the routing cells are ~39 km, and where the real coast lies well seaward
+of the routed line (on low shelves) only the regional part of the style applies.
+
+Not done: river-mouth deltas proper (lobes, distributaries; deltaic coasts are a style of the whole stretch), barrier
+islands along the land side of the coarse routed shoreline, star dunes as such, tors at block scale beyond the
+revision 7 ones, distant terrain shows no dunes (they are smaller than its cells), and the style weights are first
+values tuned on two seeds.
+
 ## Inspiration and attribution
 
 These are independent implementations of the proposed adaptations, not imported mod code or assets.

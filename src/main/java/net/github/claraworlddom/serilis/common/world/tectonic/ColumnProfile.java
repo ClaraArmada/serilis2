@@ -138,6 +138,22 @@ public final class ColumnProfile {
         return barren;
     }
 
+    /**
+     * Ground decided by landform (revision 13+): wind-blown cover ({@link AeolianLandforms}), bare rock and boulder
+     * aprons on rock forms ({@link LandStyle}), tidal mud on deltaic coasts. The surface rules read it.
+     */
+    public enum Cover { NONE, DUNES, SAND_SHEET, PAVEMENT, BARE_ROCK, YARDANGS, LOESS, BOULDERS, MUDFLAT }
+
+    private Cover cover = Cover.NONE;
+
+    void cover(Cover cover) {
+        this.cover = cover;
+    }
+
+    public Cover cover() {
+        return cover;
+    }
+
     /** Lets this column take up to {@link #MAX_CAPS} caps (revision 7+). */
     void allowMoreCaps() {
         capLimit = MAX_CAPS;

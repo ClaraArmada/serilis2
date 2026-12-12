@@ -1,6 +1,6 @@
 # Boulders, ore-bearing rocks, nodules and stromatolites (generator revision 7)
 
-29 November 2026. Generator revision 7 (the deep preset revision 8; new worlds now use 11/12, which add [life](life.md) and [Earth-scale fixes](terrain-systems.md)): revision 5/6 (volcanism,
+29 November 2026. Generator revision 7 (the deep preset revision 8; new worlds now use 13/14, which add [life](life.md), [Earth-scale fixes](terrain-systems.md) and varied coasts, rock forms and wind-shaped ground): revision 5/6 (volcanism,
 aquifers, hydrothermal features) plus what is below. Revisions 0–6 are unchanged; revisions 1 and 2 checksum
 identically to the original commit (seed 19), and everything new is gated on `TectonicTerrain.hasSurfaceGeology()`.
 Code: `tectonic/SurfaceGeology` (bodies and surface caps), the ancient platform in `Geology`.

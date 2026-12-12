@@ -12,10 +12,14 @@ import java.util.stream.IntStream;
  * <pre>
  * explain seed revision period width x z
  * relief  seed revision period width x z bpp size out.png      distant-terrain heights, neutral hillshade, sea blue
+ * exact   seed revision period width x z bpp size out.png      the same from exact columns (block-scale detail, dunes)
  * surface seed revision period width x z bpp size out.png      exact top material per sampled column (map colours)
  * line    seed revision period width x z dx dz steps          stage values along a line
  * stage   seed revision period width x z bpp size stage range out.png   one explain stage as grey
  * perf    seed revA period width x z revB                     TerrainPerformanceTest's measures, two revisions
+ * style   seed revision period width x z bpp size out.png      revision 13+ land styles: coast style colours (strand
+ *         yellow, archipelago cyan, cliffed red, barrier orange, deltaic green) over neutral relief; land tinted
+ *         blue-grey where smooth, brown where rough; rock forms white; wind activity as stipple
  * </pre>
  * period: cenozoic, early_ediacaran or tonian (the "barren" setting).
  */
@@ -61,13 +65,15 @@ public class EarthGeo {
                 });
                 ImageIO.write(img, "png", new File(a[11]));
             }
-            case "relief" -> {
+            case "relief", "exact" -> {
+                boolean exact = a[0].equals("exact");
                 int bpp = Integer.parseInt(a[7]), n = Integer.parseInt(a[8]);
                 int[] h = new int[n * n], w = new int[n * n];
                 long start = System.nanoTime();
                 IntStream.range(0, n).parallel().forEach(row -> {
                     for (int col = 0; col < n; col++) {
-                        int[] c = t.lodColumnAt(t.shape().canonicalX(x + (col - n / 2) * bpp), z + (row - n / 2) * bpp);
+                        int[] c = exact ? t.columnAt(t.shape().canonicalX(x + (col - n / 2) * bpp), z + (row - n / 2) * bpp)
+                                : t.lodColumnAt(t.shape().canonicalX(x + (col - n / 2) * bpp), z + (row - n / 2) * bpp);
                         h[row * n + col] = c[0];
                         w[row * n + col] = c[1];
                     }
@@ -139,6 +145,58 @@ public class EarthGeo {
                 System.out.printf(Locale.ROOT, "%.1f us/column, dry %.0f%%, bare rock %.0f%% of dry%n",
                         (System.nanoTime() - start) / 1000.0 / n / n, 100.0 * dry / n / n, dry == 0 ? 0 : 100.0 * rock / dry);
             }
+            case "style" -> {
+                int bpp = Integer.parseInt(a[7]), n = Integer.parseInt(a[8]);
+                int[] h = new int[n * n], w = new int[n * n], colour = new int[n * n];
+                int[][] palette = {{235, 205, 80}, {60, 205, 225}, {215, 55, 45}, {245, 135, 35}, {95, 170, 60}};
+                long[] dominant = new long[5];
+                IntStream.range(0, n).parallel().forEach(row -> {
+                    for (int col = 0; col < n; col++) {
+                        double px = t.shape().canonicalX(x + (col - n / 2) * bpp), pz = z + (row - n / 2) * bpp;
+                        int[] c = t.lodColumnAt(px, pz);
+                        h[row * n + col] = c[0];
+                        w[row * n + col] = c[1];
+                        double[] s = t.landStyleProbe(px, pz);
+                        double r = 0, g = 0, b = 0;
+                        int best = 0;
+                        for (int k = 0; k < 5; k++) {
+                            r += s[k] * palette[k][0];
+                            g += s[k] * palette[k][1];
+                            b += s[k] * palette[k][2];
+                            if (s[k] > s[best]) best = k;
+                        }
+                        boolean wet = c[1] != TectonicTerrain.NO_WATER && c[1] > c[0];
+                        if (Math.abs(c[0] - 63) < 40) synchronized (dominant) { dominant[best]++; }
+                        if (!wet) {
+                            // land: texture tint, rock forms white, coast colour fading inland
+                            double coast = Math.clamp(1 - (c[0] - 63) / 30.0, 0, 1);
+                            double smooth = s[5], rough = s[6];
+                            double lr = 150 - 30 * smooth + 40 * rough, lg = 150 - 5 * smooth + 5 * rough, lb = 130 + 40 * smooth - 40 * rough;
+                            r = coast * r + (1 - coast) * lr;
+                            g = coast * g + (1 - coast) * lg;
+                            b = coast * b + (1 - coast) * lb;
+                            if (s[7] > 3) { r = 250; g = 250; b = 250; }
+                            if (s[8] > 0.3 && ((row + col) & 3) == 0) { r *= 0.6; g *= 0.55; b *= 0.4; }
+                        } else {
+                            r = 0.45 * r + 20; g = 0.45 * g + 40; b = 0.45 * b + 90;
+                        }
+                        colour[row * n + col] = rgb(r, g, b);
+                    }
+                });
+                BufferedImage img = new BufferedImage(n, n, BufferedImage.TYPE_INT_RGB);
+                for (int i = 0; i < n * n; i++) {
+                    int c = i % n, r = i / n;
+                    int hw = c > 0 ? h[i - 1] : h[i], hn = r > 0 ? h[i - n] : h[i];
+                    double shade = Math.clamp(0.85 + 1.6 * ((h[i] - hw) + (h[i] - hn)) / (double) bpp, 0.3, 1.5);
+                    int v = colour[i];
+                    img.setRGB(c, r, rgb((v >> 16 & 255) * shade, (v >> 8 & 255) * shade, (v & 255) * shade));
+                }
+                ImageIO.write(img, "png", new File(a[9]));
+                long total = java.util.Arrays.stream(dominant).sum();
+                System.out.printf(Locale.ROOT, "dominant coast style within 40 blocks of sea level: strand %.0f%%, archipelago %.0f%%, cliffed %.0f%%, barrier %.0f%%, deltaic %.0f%%%n",
+                        100.0 * dominant[0] / Math.max(1, total), 100.0 * dominant[1] / Math.max(1, total), 100.0 * dominant[2] / Math.max(1, total),
+                        100.0 * dominant[3] / Math.max(1, total), 100.0 * dominant[4] / Math.max(1, total));
+            }
             case "perf" -> {
                 // as TerrainPerformanceTest, for two revisions in one process (A B A B, second passes kept):
                 // perf seed revA period width x z revB   (x z: one footprint patch; the other is 3000 blocks east)
@@ -146,7 +204,7 @@ public class EarthGeo {
                 for (int pass = 0; pass < 2; pass++)
                     for (int rev : new int[]{revision, revB}) perf(seed, rev, period, width, x, z, pass);
             }
-            default -> throw new IllegalArgumentException("mode: explain, line, stage, relief, surface, perf");
+            default -> throw new IllegalArgumentException("mode: explain, line, stage, relief, surface, style, perf");
         }
     }
 

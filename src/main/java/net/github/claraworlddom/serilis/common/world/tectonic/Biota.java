@@ -186,6 +186,8 @@ final class Biota {
         }
         // dry ground: a thin cover on what lies on top, if the block above it is open
         if (p.material(height + 1) != Material.AIR.id()) return;
+        // (revision 13+) nothing crusts over moving sand: active dunes and sand sheets stay bare
+        if (p.cover() == ColumnProfile.Cover.DUNES || p.cover() == ColumnProfile.Cover.SAND_SHEET) return;
         Organism.Substrate ground = substrate(p.material(height));
         if (ground == Organism.Substrate.NONE) return;
         double temperature = climate.temperature(x, z, height + 1), humidity = landHumidity(x, z);

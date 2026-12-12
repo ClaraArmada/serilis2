@@ -46,8 +46,12 @@ Legend: 🟢 small · 🟡 medium · 🔴 large / research
   sized for the reference planet: sea-floor roughness (90 blocks), worn upland ridges (650), plateau terrace steps,
   hill amplitudes and the erosion filter's 640-block gullies, whose flow direction comes from the very smooth broad
   surface. Compare an Earth-sized world's slope and relief statistics with real DEMs (SRTM/GEBCO) per wavelength.
-- 🟢 **Barren-world ground variety.** A barren world's regolith is one material per rock and humidity class, so a
-  province-sized plain is uniformly sand or gravel; add outcrops, lag gravels, desert pavement and wind-sorted sand.
+- 🟢 **Barren-world ground variety.** Revision 13 adds rock forms, desert pavement, wind-stripped rock, dunes, sand
+  sheets and loess where dry and windy; elsewhere a barren world's regolith is still one material per rock and
+  humidity class. Next: outcrops on ordinary ground, lag gravels on fans.
+- 🟢 **Land-style follow-ups (revision 13).** River-mouth deltas with lobes and distributaries; barrier islands and
+  lagoons on the land side of the coarse routed shoreline; star dunes; dunes in distant terrain (area-averaged);
+  tuning the coast-style weights against real coastline statistics on more seeds.
 - 🟡 **Geology shape follow-ups.** Finite plutons now have lobed roofs/floors, contact baking and patchy arc-related
   copper stockworks. Older chemical sedimentary packages carry chert/iron beds; preserved peat horizons pinch and
   split, with coal/anthracite/graphite rank. Basement complexes contain finite older mafic/metasedimentary bodies and
@@ -1213,6 +1217,14 @@ or replace the shared atmospheric-state and storm-validation work below.
   longer drowns sand flats flush with the sea, reads heads at the surface as ice plates, or lifts sampled cells on a
   head; coastlines run inside cells from sub-cell shore samples instead of cell edges; `lod.blockDetail` defaults
   to 1.
+- 2026-12-04 — Varied land: generator revisions 13 (Terran) and 14 (deep), now the presets
+  (`docs/terrain-systems.md#revision-13-additions-varied-land-4-december-2026`). Regional coast styles from tectonic
+  setting, latitude (wave energy, polar coasts), provinces (sediment supply) and slow noise: smooth strands, drowned
+  archipelagos, cliffed coasts, barrier islands with lagoons and inlets, flat deltaic plains with tidal mud flats.
+  Smooth worn plains against rough dissected country. Inselbergs, kopjes, mesas and buttes of bare rock with boulder
+  aprons. Wind-shaped ground where the climate is dry and windy (much more of it on barren worlds): transverse,
+  barchan, linear and network dunes oriented by the wind, yardangs, sand sheets, desert pavement, wind-stripped rock
+  and loess. Revisions 0–12 checksum-identical. Climate caches shared per terrain.
 - 2026-12-03 — Water acidity: the carbonate system in the water chemistry (`docs/water-chemistry.md#carbonate-chemistry-ph-and-saturation-3-december-2026`,
   `docs/organisms.md#acid-water-shells-and-skeletons-3-december-2026`; water format 2, format 1 loads). DIC and
   carbonate alkalinity per cell, transported with the rest, give pH, pCO2 and the saturation of calcite and aragonite

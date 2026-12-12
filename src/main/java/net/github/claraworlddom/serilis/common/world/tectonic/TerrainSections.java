@@ -264,6 +264,7 @@ public final class TerrainSections {
         SurfaceFeatures.Column column = new SurfaceFeatures.Column(profile, (int) Math.floor(x), (int) Math.floor(z),
                 climate.temperature(x, z, profile.topNonAirY()), climate.humidity(x, z), landform.slope(), sea,
                 water != null ? beachOcean(x, z, water.oceanWeight(x, z)) : sea ? 1 : 0, seaLevel, terrain.verticalScale(), landform);
+        if (terrain.variedLand()) markCover(profile, x, z, landform.slope());
         for (SurfaceFeatures.Feature feature : SurfaceFeatures.ALL) applyFeature(feature, column);
         return profile.surfaceMaterial();
     }
@@ -278,6 +279,7 @@ public final class TerrainSections {
         if (onMap && !profile.surfaceOpening() && !features.isEmpty()) {
             double temperature = climate.temperature(x, z, profile.topNonAirY());
             SurfaceFeatures.Column column = surfaceColumn(x, z, profile, temperature, context);
+            if (terrain.variedLand()) markCover(profile, x, z, context.slope());
             for (SurfaceFeatures.Feature feature : features) applyFeature(feature, column);
         }
         if (onMap && underground != null) underground.afterFeatures(x, z, profile);
@@ -305,6 +307,32 @@ public final class TerrainSections {
     private void markBarren(ColumnProfile profile, double x, double z) {
         profile.markBarren();
         if (terrain.planetScaleRelief()) profile.sandSheet(soilNoise.fbm(terrain.shape().surfacePoint(x, z), 180, 3, 9));
+    }
+
+    /**
+     * Revision 13+: ground decided by landform, for the surface rules: bare rock and boulder aprons on inselbergs,
+     * kopjes, mesas and buttes; what the wind leaves in dry, windy country; mud on deltaic coasts.
+     */
+    private void markCover(ColumnProfile profile, double x, double z, double slope) {
+        int height = profile.height();
+        if (profile.hasWater()) {
+            if (terrain.coasts().mudflat(x, z, height)) profile.cover(ColumnProfile.Cover.MUDFLAT);
+            return;
+        }
+        double[] exposure = new double[1];
+        // (rock forms only stand on dry ground above the coastal plain; see TectonicTerrain.sampleParts)
+        double form = height > seaLevel + 6 ? terrain.landStyle().forms(x, z, exposure) : 0;
+        if (form > 0.5) {
+            // weigh it by the rocks here, as the height did (the nearest province's: no blending at this scale)
+            LandformRecipe recipe = terrain.recipeAt(x, z);
+            double rounded = recipe == LandformRecipe.WORN_SHIELD ? 1 : recipe == LandformRecipe.MIXED ? 0.12 : 0;
+            double layered = recipe == LandformRecipe.BEDDED_UPLAND || recipe == LandformRecipe.CLASTIC_BASIN ? 1 : 0;
+            form = terrain.landStyle().forms(x, z, rounded, layered, exposure);
+        }
+        if (form > 2 && exposure[0] > 0.75) profile.cover(ColumnProfile.Cover.BARE_ROCK);
+        else if (form > 0.5 && exposure[0] > 0.35) profile.cover(ColumnProfile.Cover.BOULDERS);
+        else if (terrain.coasts().mudflat(x, z, height)) profile.cover(ColumnProfile.Cover.MUDFLAT);
+        else profile.cover(terrain.aeolian().kind(x, z, height, slope));
     }
 
     /** The ocean weight beaches see: revision 11+ limits it to a physical width (see {@link CoastalLandforms#beachOcean}). */
