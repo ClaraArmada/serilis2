@@ -41,7 +41,7 @@ import java.util.OptionalDouble;
 /**
  * Draws the planetary weather's clouds: a first, simple 2.5D raymarch (see {@code clouds.fsh}). After the opaque
  * world and distant terrain (whose depth it reads from a copy, so clouds stop at mountains and are hidden behind
- * them), before water and other translucent things, one screen-filling pass blends the clouds over the scene. The
+ * them) and the water transparency resolve, one screen-filling pass blends the clouds over the scene. The
  * weather's cells round the camera go to two small textures each frame (blended between the server's steps):
  * cover, cloud base and top (heights between the lowest base and highest top round the camera), darkness (thick and
  * stormy cloud); convection, storm, rain. Cloud heights come from the weather (the lifting condensation level and the
@@ -86,19 +86,14 @@ public final class SerilisClouds {
         event.registerPipeline(PIPELINE);
     }
 
-    /**
-     * After opaque geometry (and distant terrain, organisms): closes {@code pass}, draws the clouds, and hands back a
-     * resumed pass for the native translucent geometry (or {@code pass} itself when there is nothing to draw).
-     */
-    public static RenderPass afterOpaque(RenderPass pass, RenderTarget target, CameraRenderState camera) {
+    /** Composite over the resolved water colour, stopping the ray at scene depth. */
+    public static void composite(RenderTarget target, CameraRenderState camera) {
         drawn = false;
-        if (!SerilisClientConfig.cloudsEnabled() || !ClientWeather.active() || RenderSystem.getCompiledPipelineNullable(PIPELINE) == null) return pass;
+        if (!SerilisClientConfig.cloudsEnabled() || !ClientWeather.active() || ClientWeather.latest() == null
+                || RenderSystem.getCompiledPipelineNullable(PIPELINE) == null) return;
         long start = System.nanoTime();
-        if (ClientWeather.latest() == null) return pass;
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-        // uploads (texture and buffer writes) are refused while a render pass is open: close it first
-        pass.close();
-        if (!prepare(encoder, camera)) return resume(encoder, target);
+        if (!prepare(encoder, camera)) return;
         captureDepth(encoder, target);
         var linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         try (RenderPass clouds = encoder.createRenderPass(() -> "Serilis clouds", target.getColorTextureView(), Optional.empty(),
@@ -112,15 +107,6 @@ public final class SerilisClouds {
         }
         drawn = true;
         prepareNanos = System.nanoTime() - start;
-        return resume(encoder, target);
-    }
-
-    /** A new pass for the native translucent geometry, after the one {@link #afterOpaque} closed. */
-    private static RenderPass resume(CommandEncoder encoder, RenderTarget target) {
-        RenderPass resumed = encoder.createRenderPass(() -> "Native transparency after clouds", target.getColorTextureView(), Optional.empty(),
-                target.getDepthTextureView(), OptionalDouble.empty());
-        RenderSystem.bindDefaultUniforms(resumed);
-        return resumed;
     }
 
     private static void captureDepth(CommandEncoder encoder, RenderTarget target) {

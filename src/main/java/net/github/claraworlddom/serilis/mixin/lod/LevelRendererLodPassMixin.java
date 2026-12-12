@@ -10,6 +10,8 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 /** Splits the main pass after solid terrain/features, before either classic or improved transparency. */
@@ -24,8 +26,14 @@ public abstract class LevelRendererLodPassMixin {
     private RenderPass serilis$insertDistantTerrain(RenderPass pass, @Local RenderTarget target) {
         // distant terrain, then organisms (each closes the pass it is given and hands back a resumed one)
         RenderPass afterTerrain = LodManager.afterOpaque(pass,target,levelRenderState.cameraRenderState);
-        RenderPass afterOrganisms = net.github.claraworlddom.serilis.client.organisms.OrganismRenderer.afterOpaque(afterTerrain,target,levelRenderState.cameraRenderState);
-        // then the planetary weather's clouds, over the opaque world and distant terrain, under water and other translucent things
-        return net.github.claraworlddom.serilis.client.weather.SerilisClouds.afterOpaque(afterOrganisms,target,levelRenderState.cameraRenderState);
+        return net.github.claraworlddom.serilis.client.organisms.OrganismRenderer.afterOpaque(afterTerrain,target,levelRenderState.cameraRenderState);
+    }
+
+    // Both classic water and the improved transparency resolve have finished here. The solid pass
+    // is already closed, so cloud uploads and depth copies never touch an active attachment.
+    @Inject(method="lambda$addMainPass$0", at=@At(value="INVOKE",
+            target="Lnet/minecraft/client/renderer/LevelRenderer;executeOutline(Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;)V"))
+    private void serilis$clouds(CallbackInfo ci, @Local RenderTarget target) {
+        net.github.claraworlddom.serilis.client.weather.SerilisClouds.composite(target, levelRenderState.cameraRenderState);
     }
 }
