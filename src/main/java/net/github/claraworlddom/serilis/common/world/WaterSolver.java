@@ -117,6 +117,7 @@ public final class WaterSolver {
 
     /** What the world tells about a cell's blocks; filled by {@link World#census}. */
     public static final class Census {
+        public int flowing;
         /** Water blocks (0: no water; the cell is dropped). */
         public int volume;
         /** Open water surface (blocks; a floating mat counts a fifth, ice or a lid nothing). */
@@ -149,6 +150,7 @@ public final class WaterSolver {
             volume = floor = 0;
             surface = light = produce = demand = plants = depth = 0;
             Arrays.fill(faces, 0);
+            flowing = 0;
             temperature = 15;
             salinity = 0;
             transfer = 1;
@@ -300,6 +302,35 @@ public final class WaterSolver {
     private float[] added = new float[0], addedRate = new float[0];
     // ---- carbonate chemistry (3 December 2026; see Carbonate)
     /** DIC and carbonate alkalinity (µmol/kg); calcium carbonate on the floor (mol: shells, precipitate). */
+    // Concentrations in model units per water block. Nutrient stores use the same
+    // volume adjustment, mixing and conservative face transfers as dissolved carbon.
+    private final double[][] ions = new double[3][0];
+    private float[] river = new float[0];
+    private static final double[] QUOTA = {16, 1, 0.002};
+
+    static double backgroundIon(int kind, double depth) {
+        double deep = Math.clamp(depth / 48, 0, 1);
+        // Background has one standing crop plus a day of turnover. Bloom enrichment
+        // above that requires river supply, recycling or deep mixing.
+        double stock = PLANKTON_MAX * (1 + PLANKTON_MORTALITY + SINKING / CELL);
+        return QUOTA[kind] * (stock * (switch (kind) { case 0 -> 1.1; case 1 -> 1.3; default -> 1.0; }) + deep * 1.8);
+    }
+
+    public double[] nutrients(long cell) {
+        int i = index.get(cell);
+        double[] result = new double[3];
+        for (int j = 0; j < 3; j++) result[j] = i < 0 ? backgroundIon(j, 0) : ions[j][i] * real(i);
+        return result;
+    }
+
+    private void carry(int from, int to, double amount, double factor) {
+        for (double[] pool : ions) {
+            double mass = Math.min(pool[from] * volume[from], amount * pool[from] * factor);
+            pool[from] -= mass / volume[from];
+            if (to >= 0) pool[to] += mass / volume[to];
+        }
+    }
+
     private double[] dic = new double[0], alk = new double[0], caco3 = new double[0];
     /** Per cell, from its census: {@link Carbonate#constants} ({@link Carbonate#CONSTANTS} each). */
     private double[] carb = new double[0];
@@ -384,6 +415,8 @@ public final class WaterSolver {
         addedRate = Arrays.copyOf(addedRate, n);
         dic = Arrays.copyOf(dic, n);
         alk = Arrays.copyOf(alk, n);
+        river = Arrays.copyOf(river, n);
+        for (int j = 0; j < 3; j++) ions[j] = Arrays.copyOf(ions[j], n);
         caco3 = Arrays.copyOf(caco3, n);
         carb = Arrays.copyOf(carb, n * Carbonate.CONSTANTS);
         bgDic = Arrays.copyOf(bgDic, n);
@@ -426,6 +459,8 @@ public final class WaterSolver {
         surface[i] = light[i] = produce[i] = demand[i] = plants[i] = depth[i] = 0;
         sat[i] = (float) saturation(15, 0);
         temperature[i] = 15;
+        river[i] = 0;
+        for (int j = 0; j < 3; j++) ions[j][i] = backgroundIon(j, 0);
         transfer[i] = 1;
         last[i] = censusAt[i] = now;
         // (carbon: today's surface sea water until the census says better)
@@ -463,6 +498,8 @@ public final class WaterSolver {
         demand[i] = (float) c.demand;
         plants[i] = (float) c.plants;
         depth[i] = (float) c.depth;
+        river[i] = c.salinity < 5 ? (float) c.flowing / Math.max(1, c.volume) : 0;
+
         temperature[i] = (float) c.temperature;
         sat[i] = (float) saturation(c.temperature, c.salinity);
         transfer[i] = (float) c.transfer;
@@ -519,6 +556,7 @@ public final class WaterSolver {
         apply(i, census);
         double v = volume[i];
         o2[i] = Math.max(0, sat[i] + pendingO2.remove(k) / v);
+        for (int j = 0; j < 3; j++) ions[j][i] = backgroundIon(j, depth[i]);
         food[i] = Math.max(0, profileFood(depth[i]) + pendingFood.remove(k) / v);
         dom[i] = Math.max(0, profileDom(depth[i]) + pendingDom.remove(k) / v);
         dic[i] = Math.max(1, dic[i] + pendingDic.remove(k) / v);
@@ -728,6 +766,11 @@ public final class WaterSolver {
                 dom[n] += fd / vn;
                 dic[n] += fc / vn;
                 alk[n] += fa / vn;
+                for (double[] pool : ions) {
+                    double mass = g * vm * (pool[i] * fi - pool[n] * fn);
+                    pool[i] -= mass / v;
+                    pool[n] += mass / vn;
+                }
                 transport -= fo / v;
                 nudge(n, (Math.abs(fo) + Math.abs(fc) / CARBON_PER_O2_WAKE) / vn, (Math.abs(ff) + Math.abs(fd)) / vn);
             } else {
@@ -739,21 +782,22 @@ public final class WaterSolver {
                 dom[i] += g * (pd - dom[i]);
                 dic[i] += g * (pc - dic[i]);
                 alk[i] += g * (pa - alk[i]);
+                for (int j = 0; j < 3; j++)
+                    ions[j][i] += g * (backgroundIon(j, depth[i] + (d == DOWN ? CELL : d == UP ? -CELL : 0)) - ions[j][i]);
                 transport += eo;
                 imported += eo * v;
                 if (differs(i, po, pf, pd) || differsCarbon(i, pc, pa)) request(nk);
             }
         }
-        // ---- advection by the current (sideways, upwind)
+        // ---- advection by the current (six faces, upwind)
         world.current(k, depth[i], now, velocity);
         // (a cell gives at most a quarter of the water it holds across each face in one update: explicit upwind
         // transport overshoots, and empties small cells into negative water, past that)
         double canGive = 0.25 * Math.max(0, v + excess[i]);
         for (int d = 0; d < 6; d++) {
-            if (d == UP || d == DOWN) continue;
             int area = faces[i * 6 + d];
             if (area == 0) continue;
-            double u = d == EAST ? velocity[0] : d == WEST ? -velocity[0] : d == SOUTH ? velocity[2] : -velocity[2];
+            double u = d == UP ? velocity[1] : d == DOWN ? -velocity[1] : d == EAST ? velocity[0] : d == WEST ? -velocity[0] : d == SOUTH ? velocity[2] : -velocity[2];
             double frac = Math.min(0.3, Math.abs(u) * dt / CELL * area / 16.0);
             if (frac <= 0) continue;
             long nk = neighbour(k, d);
@@ -767,6 +811,7 @@ public final class WaterSolver {
                 dom[i] -= ad / v;
                 dic[i] -= ac / v;
                 alk[i] -= aa / v;
+                carry(i, n, q, fi);
                 transport -= ao / v;
                 excess[i] -= (float) q;
                 if (n >= 0) {
@@ -790,6 +835,7 @@ public final class WaterSolver {
                 dom[i] += frac * profileDom(depth[i]);
                 dic[i] += frac * bgDic[i];
                 alk[i] += frac * bgAlk[i];
+                for (int j = 0; j < 3; j++) ions[j][i] += frac * backgroundIon(j, depth[i] + (d == DOWN ? CELL : d == UP ? -CELL : 0));
                 excess[i] += (float) (frac * v);
                 transport += eo;
                 imported += eo * v;
@@ -839,6 +885,7 @@ public final class WaterSolver {
             if (sediment[i] > 0) {
                 double rot = sediment[i] * Math.min(1, SEDIMENT_DECAY * r * (0.2 + 0.8 * lim));
                 sediment[i] -= rot;
+                for (int j = 0; j < 3; j++) ions[j][i] += 0.5 * rot * QUOTA[j] / v;
                 dom[i] += 0.5 * rot / v;
                 double resp = 0.5 * rot * O2_PER_ENERGY * lim / v;
                 o2[i] -= resp;
@@ -850,6 +897,7 @@ public final class WaterSolver {
             double lab = Math.max(0, dom[i] - REFRACTORY);
             double resp = lab * Math.min(1, BACTERIA * tf * r * (0.1 + 0.9 * lim));
             dom[i] -= resp;
+            for (int j = 0; j < 3; j++) ions[j][i] += resp * QUOTA[j];
             o2[i] -= resp * O2_PER_ENERGY * lim;
             consumed += resp * O2_PER_ENERGY * lim;
             anaerobic += resp * O2_PER_ENERGY * (1 - lim);
@@ -867,12 +915,21 @@ public final class WaterSolver {
                 }
             }
             // ---- plankton: grows in the light (on labile DOM's nutrients, a bloom where there is plenty), dies into DOM
+            double available = Double.POSITIVE_INFINITY;
+            for (int j = 0; j < 3; j++) {
+                double supply = river[i] * (j == 2 ? 3 : 1) + Math.max(0, velocity[1]) * 80;
+                ions[j][i] += Math.min(1, r * supply) * Math.max(0, backgroundIon(j, 48) - ions[j][i]);
+                available = Math.min(available, ions[j][i] / QUOTA[j]);
+            }
             double lf = light[i];
             if (lf > 0) {
                 lab = Math.max(0, dom[i] - REFRACTORY);
                 double kk = PLANKTON_MAX * lf * (1 + BLOOM * lab / (lab + BLOOM_HALF));
+                kk *= 1 + Math.min(0.6, Math.max(0, available - PLANKTON_MAX));
                 if (food[i] < kk) {
                     double growth = Math.min(kk - food[i], PLANKTON_GROWTH * lf * Math.max(food[i], SEED) * (1 - food[i] / kk) * r);
+                    growth = Math.min(available, growth * Math.min(1, available / 0.12));
+                    for (int j = 0; j < 3; j++) ions[j][i] = Math.max(0, ions[j][i] - growth * QUOTA[j]);
                     food[i] += growth;
                     o2[i] += growth * O2_PER_ENERGY;
                     produced += growth * O2_PER_ENERGY;
@@ -882,6 +939,7 @@ public final class WaterSolver {
             double dead = food[i] * Math.min(1, PLANKTON_MORTALITY * r);
             food[i] -= dead;
             dom[i] += dead;
+            // Dead plankton returns its nutrients as bacteria consume its DOM.
             carbonate(i, r, dt, v, exchange, produced, consumed, anaerobic);
         }
         if (o2[i] < 0) o2[i] = 0;
@@ -1024,6 +1082,7 @@ public final class WaterSolver {
                     dom[i] -= ad / v;
                     dic[i] -= ac / v;
                     alk[i] -= aa / v;
+                    carry(i, n, w, fi);
                     o2[n] += ao / vn;
                     food[n] += af / vn;
                     dom[n] += ad / vn;
@@ -1040,6 +1099,7 @@ public final class WaterSolver {
                     dom[n] -= ad / vn;
                     dic[n] -= ac / vn;
                     alk[n] -= aa / vn;
+                    carry(n, i, take, fn);
                     o2[i] += ao / v;
                     food[i] += af / v;
                     dom[i] += ad / v;
@@ -1058,6 +1118,7 @@ public final class WaterSolver {
                     dom[i] -= w * cd / v;
                     dic[i] -= w * cc / v;
                     alk[i] -= w * ca / v;
+                    carry(i, -1, w, fi);
                 } else {
                     imported += -w * sat[i];
                     o2[i] += -w * sat[i] / v;
@@ -1065,6 +1126,7 @@ public final class WaterSolver {
                     dom[i] += -w * profileDom(nd) / v;
                     dic[i] += -w * backgroundDic(i, nd) / v;
                     alk[i] += -w * backgroundAlk(i, nd) / v;
+                    for (int j = 0; j < 3; j++) ions[j][i] += -w * backgroundIon(j, nd) / v;
                 }
             }
         }
@@ -1397,7 +1459,7 @@ public final class WaterSolver {
     }
 
     /** Values saved per cell: oxygen, food, DOM, sediment, then (since water format 2) DIC, alkalinity, loose carbonate. */
-    public static final int SAVED = 7;
+    public static final int SAVED = 10;
 
     public float[] savedValues() {
         float[] out = new float[size * SAVED];
@@ -1411,6 +1473,7 @@ public final class WaterSolver {
             out[n++] = (float) dic[i];
             out[n++] = (float) alk[i];
             out[n++] = (float) caco3[i];
+            for (int j = 0; j < 3; j++) out[n++] = (float) Math.max(0, ions[j][i]);
         }
         return out;
     }
@@ -1434,7 +1497,8 @@ public final class WaterSolver {
             food[i] = values[at + 1];
             dom[i] = values[at + 2];
             sediment[i] = values[at + 3];
-            if (stride >= SAVED && values[at + 4] > 0 && values[at + 5] > 0) {
+            if (stride >= SAVED) for (int j = 0; j < 3; j++) ions[j][i] = values[at + 7 + j];
+            if (stride >= 7 && values[at + 4] > 0 && values[at + 5] > 0) {
                 dic[i] = values[at + 4];
                 alk[i] = values[at + 5];
                 caco3[i] = Math.max(0, values[at + 6]);

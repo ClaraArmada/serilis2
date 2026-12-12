@@ -55,7 +55,7 @@ final class WorldHabitat implements Habitat {
 
     WorldHabitat(ServerLevel level) {
         this.level = level;
-        this.currents = new Currents(level.getSeed());
+        this.currents = net.github.claraworlddom.serilis.common.world.WaterChemistry.of(level).currents();
     }
 
     private LevelChunk chunk(int x, int z) {

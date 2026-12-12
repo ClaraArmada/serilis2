@@ -1,17 +1,17 @@
 package net.github.claraworlddom.serilis.common.organisms;
 
-/**
- * Very simple water currents (blocks per tick): slow gyres from a smooth stream function (so the flow neither
- * converges nor diverges), strongest near the surface and fading with depth, plus a weak tidal sloshing that reverses
- * every half tidal period. A placeholder for real ocean circulation (wind-driven, density and tidal flows): see the
- * roadmap.
- */
+/** Shared current sampler. Synthetic worlds without a climate retain the seeded analytic field. */
 public final class Currents {
     /** Gyre scale (blocks), surface speed (blocks/tick), tidal period (ticks). */
     static final double SCALE = 220, SPEED = 0.03, TIDE_SPEED = 0.008, TIDE_PERIOD = 12_000;
     private final long seed;
 
-    public Currents(long seed) {
+    private final OceanCirculation ocean;
+
+    public Currents(long seed) { this(seed, null); }
+
+    public Currents(long seed, OceanCirculation ocean) {
+        this.ocean = ocean;
         this.seed = seed;
     }
 
@@ -49,6 +49,10 @@ public final class Currents {
      * @param out {x, y, z}
      */
     public void at(double x, double z, double depth, long time, float[] out, Column column) {
+        if (ocean != null) {
+            ocean.at(x, z, depth, time, out, column);
+            return;
+        }
         double h = 2.0;
         // velocity = curl of the stream function psi: (d psi / dz, -d psi / dx)
         double dpsiDz = (stream(x, z + h, column) - stream(x, z - h, column)) / (2 * h), dpsiDx = (stream(x + h, z, column) - stream(x - h, z, column)) / (2 * h);

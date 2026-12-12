@@ -469,6 +469,16 @@ public final class Atmosphere {
             for (int x = 0; x < nx; x++) {
                 int i = z * nx + x;
                 double q = next.q[i], c = next.c[i], t = next.t[i], p = next.p[i];
+                // Mixed-layer heat carried across the ocean temperature gradient by the
+                // same hemisphere-dependent wind drift used by OceanCirculation.
+                if (surface.sea[i] > 0) {
+                    double turn = 0.5 * Math.tanh(surface.latitude[i] / 12);
+                    double east = 0.003 * (ux[i] - turn * uz[i]);
+                    double south = 0.003 * (uz[i] + turn * ux[i]);
+                    double heat = -dtTicks * (east * gradient(surface.seaLevelTemperature, x, z, true)
+                            + south * gradient(surface.seaLevelTemperature, x, z, false));
+                    t += surface.sea[i] * Math.clamp(heat, -0.15, 0.15);
+                }
                 double surfaceT = ts[i] + (t - prev.t[i]);
                 double ws = saturation(surfaceT);
                 double sea = surface.sea[i];

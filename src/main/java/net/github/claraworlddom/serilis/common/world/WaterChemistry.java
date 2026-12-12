@@ -53,7 +53,7 @@ public final class WaterChemistry extends SavedData implements WaterSolver.World
      * Save format: 2 (3 December 2026: each cell also carries DIC, alkalinity and loose carbonate); 1, the first (loaded
      * with the carbon set to background water's at the cells' first census).
      */
-    public static final int FORMAT = 2;
+    public static final int FORMAT = 3;
     public static final SavedDataType<WaterChemistry> TYPE = new SavedDataType<>(Identifier.fromNamespaceAndPath(Serilis.MODID, "water_chemistry"),
             WaterChemistry::new, CompoundTag.CODEC.xmap(WaterChemistry::load, WaterChemistry::save));
     /** Deep water's temperature and the depth scale it is reached over (as in {@link HeatField}). */
@@ -82,13 +82,17 @@ public final class WaterChemistry extends SavedData implements WaterSolver.World
         if (field == null) {
             field = level.getDataStorage().computeIfAbsent(TYPE);
             field.level = level;
-            field.currents = new Currents(level.getSeed());
+            field.currents = new Currents(level.getSeed(), level.getChunkSource().getGenerator() instanceof SLChunkGenerator generator
+                    ? net.github.claraworlddom.serilis.common.organisms.OceanCirculation.climate(
+                            generator.terrainSections(level.getChunkSource().randomState()).climate()) : null);
             field.period = level.getChunkSource().getGenerator() instanceof SLChunkGenerator g ? g.period() : net.github.claraworlddom.serilis.common.world.tectonic.Period.CENOZOIC;
             field.metresPerBlock = 1 / net.github.claraworlddom.serilis.common.world.temperature.WorldTemperature.of(level).settings().blocksPerMetre();
             FIELDS.put(level, field);
         }
         return field;
     }
+
+    public Currents currents() { return currents; }
 
     public WaterSolver solver() {
         return solver;
@@ -109,12 +113,12 @@ public final class WaterChemistry extends SavedData implements WaterSolver.World
     private static WaterChemistry load(CompoundTag tag) {
         WaterChemistry field = new WaterChemistry();
         int format = tag.getIntOr("format", 0);
-        if (format != FORMAT && format != 1) return field; // unknown: start afresh (a lost field only means a settling period)
+        if (format < 1 || format > FORMAT) return field; // unknown: start afresh (a lost field only means a settling period)
         long[] keys = tag.getLongArray("cells").orElse(new long[0]);
         int[] bits = tag.getIntArray("values").orElse(new int[0]);
         float[] values = new float[bits.length];
         for (int k = 0; k < bits.length; k++) values[k] = Float.intBitsToFloat(bits[k]);
-        field.solver.load(keys, values, format == 1 ? 4 : WaterSolver.SAVED);
+        field.solver.load(keys, values, format == 1 ? 4 : format == 2 ? 7 : WaterSolver.SAVED);
         return field;
     }
 
@@ -234,6 +238,9 @@ public final class WaterChemistry extends SavedData implements WaterSolver.World
             solver.request(c);
             return out;
         }
+        double[] nutrients = solver.nutrients(c);
+        out.add(String.format(java.util.Locale.ROOT, "Dissolved nitrate %.3f, phosphate %.3f, iron %.5f (model units)",
+                nutrients[0], nutrients[1], nutrients[2]));
         double[] d = solver.describe(c), b = solver.budget(c);
         double o2 = solver.oxygenMgL(c), sat = d[9];
         out.add(String.format(java.util.Locale.ROOT, "%s, %s: oxygen %.1f%% of saturation (%.2f mg/L of %.2f at %.1f °C); suspended food %.4f, DOM %.4f (labile %.4f) per block; floor sediment %.2f",
@@ -358,6 +365,7 @@ public final class WaterChemistry extends SavedData implements WaterSolver.World
                         continue;
                     }
                     c.volume++;
+                    if (!state.getFluidState().isSource()) c.flowing++;
                     sky = sky < 0 ? level.getBrightness(LightLayer.SKY, pos) : Math.max(0, sky - 1);
                     lightSum += WaterSolver.lightFactor(sky);
                     // the block itself: a submerged producer or consumer (a lit living stromatolite also precipitates carbonate)
@@ -440,7 +448,18 @@ public final class WaterChemistry extends SavedData implements WaterSolver.World
             out[0] = out[1] = out[2] = 0;
             return;
         }
-        currents.at((WaterSolver.cx(cell) << 2) + 2, (WaterSolver.cz(cell) << 2) + 2, depth, time, out);
+        int x = (WaterSolver.cx(cell) << 2) + 2, z = (WaterSolver.cz(cell) << 2) + 2;
+        currents.at(x, z, depth, time, out);
+        LevelChunk loaded = chunk(x, z);
+        if (loaded == null) return;
+        var at = other.set(x, (WaterSolver.cy(cell) << 2) + 2, z);
+        var fluid = loaded.getFluidState(at);
+        if (fluid.is(FluidTags.WATER) && !fluid.isSource()) {
+            var flow = fluid.getFlow(level, at);
+            out[0] += 0.06f * flow.x;
+            out[1] += 0.06f * flow.y;
+            out[2] += 0.06f * flow.z;
+        }
     }
 
     @Override

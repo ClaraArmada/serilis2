@@ -243,6 +243,30 @@ class WaterSolverTest {
     }
 
     @Test
+    void nutrientStoresSurviveReloadAndEachCanLimitGrowth() {
+        Tank tank = column(1, 0, 0);
+        WaterSolver initial = new WaterSolver(tank, 10);
+        long k = WaterSolver.key(0, 0, 0);
+        initial.materialise(k);
+        float[] values = initial.savedValues();
+        for (int j = 0; j < 3; j++) {
+            float[] limited = values.clone();
+            limited[7+j] = 0;
+            limited[1] = 0.01f;
+            WaterSolver restored = new WaterSolver(tank, 10);
+            restored.load(initial.savedKeys(), limited);
+            assertEquals(0, restored.nutrients(k)[j], 1e-8);
+            restored.set(k, 8, 0.01, WaterSolver.REFRACTORY);
+            restored.advance((long) DAY);
+            assertTrue(restored.food(k, 0) < 0.02);
+        }
+        WaterSolver old = new WaterSolver(tank, 10);
+        old.load(initial.savedKeys(), java.util.Arrays.copyOf(values, 7), 7);
+        assertTrue(old.nutrients(k)[0] > 0);
+        assertEquals(values[4], old.savedValues()[4], 1e-5);
+    }
+
+    @Test
     void planktonGrowsInTheLightAndFeedsTheFloor() {
         assertTrue(WaterSolver.profileFood(2) > 0.1, "lit water carries plankton: " + WaterSolver.profileFood(2));
         assertTrue(WaterSolver.profileFood(40) < WaterSolver.profileFood(2) * 0.2, "deep water only marine snow");

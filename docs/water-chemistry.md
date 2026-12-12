@@ -1,5 +1,14 @@
 # Water chemistry
 
+## Circulation and dissolved nutrients • 12 December 2026
+
+Serilis terrain supplies a shared current field to animals and chemistry. A lazy 64-block grid caches up to 8,192 depth, climate wind, temperature and estimated salinity samples. Surface drift turns with latitude. Density shear reverses at depth. Offshore winds bring water up against a coast and constricted passages amplify a reversing tide. Loaded flowing water adds its own velocity. Weather uses the corresponding wind drift to move temperature across its coarser sea surface gradient.
+
+These are game-scale approximations. The ocean uses the climate wind and a surface freshwater proxy. It has no prognostic basin momentum or evolving salt budget. The seeded gyres remain for generators without Serilis terrain. The weather heat term is one-way.
+
+Water format 3 appends nitrate, phosphate and iron stocks to each cell. Old formats 1 and 2 load with background stocks. Amounts are model units per block. A crop consumes 16, 1 and 0.002 units respectively per unit of growth. The scarcest stock limits growth. Mixing and six-face transport move them, flowing fresh water and upwelling replenish them, and decay recycles them. Inspect stocks with the water chemistry probe. A newer save should be backed up before opening it with an older build.
+
+
 3 December 2026. The water now carries dissolved oxygen, suspended food (plankton and marine snow) and dissolved
 organic matter (DOM), in a sparse field of 4x4x4-block cells (`common/world/WaterSolver`, pure Java, and
 `common/world/WaterChemistry`, the world side). Producers oxygenate the water they grow in, rotting detritus draws it
