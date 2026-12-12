@@ -324,7 +324,8 @@ See `client/lod` and `common/world/lod`.
 - 🟢 Measure real memory saved by single-value sections (estimated ~126 KB per loaded column in tall worlds).
 
 ### Preview and development tooling
-- 🟡 **World-creation preview performance — implemented; broader validation pending.** A coarse map now precedes one
+- 🟡 **World-creation preview performance — implemented; broader validation pending.** (4 December 2026: superseded by
+  the debug map's tile pipeline, see Done; the numbers below are the old per-pixel sampler's.) A coarse map now precedes one
   linear refinement, reusing each final sample. Painting has a soft per-tick time budget; view changes recolour the
   same sampled arrays. Preview-only fixed-capacity climate and cave-region caches reduce repeated working-set
   rebuilds. Client settings expose resolution, progression, workers, painting time and both cache budgets/fallbacks.
@@ -1195,6 +1196,9 @@ or replace the shared atmospheric-state and storm-validation work below.
   state, rock, melt, water temperature and chemistry, species and condition from the server (rate-limited, only while
   on); K cycles off/on/debug detail (air, wind, weather, light, period, revision, coordinates), G picks the target into
   the hotbar (creative: block item, fluid bucket, spawn egg; survival: vanilla pick).
+- 2026-12-04 — World preview drawn with the debug map's tiles at its own scale (`docs/terrain-systems.md#world-creation-preview`):
+  256 × 128 finishes in about 1.5 s on the default planet and 3 s on an Earth-sized one (was 30-90 s), first picture
+  under a second; finished previews kept per settings.
 - 2026-12-03 — Water acidity: the carbonate system in the water chemistry (`docs/water-chemistry.md#carbonate-chemistry-ph-and-saturation-3-december-2026`,
   `docs/organisms.md#acid-water-shells-and-skeletons-3-december-2026`; water format 2, format 1 loads). DIC and
   carbonate alkalinity per cell, transported with the rest, give pH, pCO2 and the saturation of calcite and aragonite

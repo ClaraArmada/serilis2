@@ -4,8 +4,6 @@ import com.mojang.blaze3d.platform.NativeImage;
 import net.github.claraworlddom.serilis.Serilis;
 import net.github.claraworlddom.serilis.client.MaterialColours;
 import net.github.claraworlddom.serilis.client.SerilisClientConfig;
-import net.github.claraworlddom.serilis.common.world.preview.PreviewSampler;
-import net.github.claraworlddom.serilis.common.world.preview.ProgressivePreview;
 import net.github.claraworlddom.serilis.common.world.SLChunkGenerator;
 import net.github.claraworlddom.serilis.common.world.tectonic.ClimateModel;
 import net.github.claraworlddom.serilis.common.world.tectonic.Period;
@@ -26,7 +24,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Util;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import org.jspecify.annotations.Nullable;
 
@@ -36,7 +33,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalLong;
-import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadPoolExecutor;
 
@@ -89,19 +85,21 @@ public class TerrainPreviewScreen extends Screen {
     private @Nullable ClimateModel climate;
     private int texWidth, texHeight;
     private double blocksPerPixel;
-    private double[] heights = new double[0];
-    private int[] waterLevels = new int[0];
-    private int[] surfaces = new int[0];
-    // climate per pixel, computed with the heights so switching views only recolours
-    private float[] temperature = new float[0], humidity = new float[0], windX = new float[0], windZ = new float[0];
-    private boolean arrowsDrawn;
-    private AtomicIntegerArray rowDone = new AtomicIntegerArray(0);
-    private int nextRowToColour;
-    private @Nullable ProgressivePreview preview;
-    private final java.util.Map<Integer, ProgressivePreview.Row> pendingRows = new java.util.HashMap<>();
-    private int paintStep, paintZ;
-    private int[] displayedSteps = new int[0];
+    /**
+     * The picture being drawn: the debug map's tiles at the preview's scale, with heights, surfaces and the climate
+     * per pixel (so switching views only recolours).
+     */
+    private @Nullable PreviewTiles tiles;
+    private boolean arrowsDrawn, surfacesCounted;
     private int recolourRow = -1;
+    /** Finished previews (seed, settings and size), so going back to one shows it at once. */
+    private static final Map<String, PreviewTiles> FINISHED = new java.util.LinkedHashMap<>(8, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, PreviewTiles> eldest) {
+            return size() > 3;
+        }
+    };
+    private String tilesKey = "";
     /** The most common ground surfaces of the finished map, for the terrain legend: {material, count}. */
     private List<int[]> commonSurfaces = List.of();
     /** Bumped whenever a render starts or the screen closes, so stale background work stops. */
@@ -161,7 +159,7 @@ public class TerrainPreviewScreen extends Screen {
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
                 .bounds(this.width - MARGIN - 96, footerY, 96, 20).build());
 
-        if (preview == null && generator != null) {
+        if (tiles == null && generator != null) {
             // the preview has to show the world that will actually be created, so an empty seed gets filled in now
             OptionalLong parsed = WorldOptions.parseSeed(parent.getUiState().getSeed());
             setSeed(parsed.isPresent() ? parsed.getAsLong() : WorldOptions.randomSeed());
@@ -212,36 +210,38 @@ public class TerrainPreviewScreen extends Screen {
         }
         texture.getPixels().fillRect(0, 0, width, height, 0);
         textureDirty = true;
-        PreviewSampler sampler = new PreviewSampler(terrain, climate, width, height, blocksPerPixel);
-        heights = sampler.heights;
-        waterLevels = sampler.waterLevels;
-        surfaces = sampler.surfaces;
-        temperature = sampler.temperature;
-        humidity = sampler.humidity;
-        windX = sampler.windX;
-        windZ = sampler.windZ;
-        rowDone = new AtomicIntegerArray(height);
-        nextRowToColour = 0;
         arrowsDrawn = false;
+        surfacesCounted = false;
         commonSurfaces = List.of();
-        pendingRows.clear();
-        paintStep = SerilisClientConfig.previewProgressive() ? 8 : 1;
-        paintZ = 0;
-        displayedSteps = new int[height];
+        tilesKey = PreviewTiles.key(terrainKey(), width, height);
+        PreviewTiles known;
+        synchronized (FINISHED) {
+            known = FINISHED.get(tilesKey);
+        }
+        if (known != null) {
+            tiles = known;
+            recolourRow = 0; // all of it, from the finished samples
+            return;
+        }
         recolourRow = -1;
+        // Workers take drafts of every tile, centre first, then the full tiles; the arrays belong to this revision only.
+        tiles = new PreviewTiles(terrain, climate, width, height, blocksPerPixel, MaterialColours::material, SerilisClientConfig.previewProgressive());
+        tiles.start(PREVIEW_WORKERS, SerilisClientConfig.previewThreads(), () -> renderGeneration != generation);
+    }
 
-        // Workers share rows; the sampler's arrays belong only to this revision.
-        preview = new ProgressivePreview(width, height, SerilisClientConfig.previewThreads(), PREVIEW_WORKERS,
-                () -> renderGeneration != generation, sampler);
-        preview.start(SerilisClientConfig.previewProgressive());
+    /** Everything that changes the terrain: the seed and the generator's settings (and the preview's caches). */
+    private String terrainKey() {
+        int cells = SerilisClientConfig.previewClimateCache() ? SerilisClientConfig.previewClimateCells() : 0;
+        int caves = SerilisClientConfig.previewCaveRegions();
+        return seed + "|" + generator.getSeaLevel() + "|" + generator.shape() + "|" + generator.verticalScale() + "|"
+                + generator.erosionStrength() + "|" + generator.generationRevision() + "|" + generator.period() + "|" + cells + "|" + caves;
     }
 
     /** The terrain for the current seed and settings, from the last few previews if it was shown recently. */
     private TerrainSections previewTerrain() {
         int cells = SerilisClientConfig.previewClimateCache() ? SerilisClientConfig.previewClimateCells() : 0;
         int caves = SerilisClientConfig.previewCaveRegions();
-        String key = seed + "|" + generator.getSeaLevel() + "|" + generator.shape() + "|" + generator.verticalScale() + "|"
-                + generator.erosionStrength() + "|" + generator.generationRevision() + "|" + generator.period() + "|" + cells + "|" + caves;
+        String key = terrainKey();
         synchronized (TERRAINS) {
             TerrainSections known = TERRAINS.get(key);
             if (known != null) return known;
@@ -275,6 +275,11 @@ public class TerrainPreviewScreen extends Screen {
         return (pixelZ + 0.5 - texHeight / 2.0) * blocksPerPixel;
     }
 
+    /** Whether the map has a pixel's samples yet (a draft's or the full tile's; false off the map). */
+    private boolean sampled(int i) {
+        return tiles != null && i < tiles.heights.length && tiles.heights[i] != Integer.MIN_VALUE;
+    }
+
     @Override
     public void tick() {
         // a typed seed is applied once typing pauses (text seeds are hashed the way world creation does)
@@ -287,39 +292,40 @@ public class TerrainPreviewScreen extends Screen {
                 startRender();
             }
         }
-        if (texture == null) return;
+        if (texture == null || tiles == null) return;
+        PreviewTiles t = tiles;
         NativeImage pixels = texture.getPixels();
-        // Paint each pass in row order: its north-west shade sample must already be published.
         long deadline = System.nanoTime() + SerilisClientConfig.previewPaintMillis() * 1_000_000L;
+        // a view change (or a finished preview shown again) recolours every pixel from its samples, a budget a tick
         while (recolourRow >= 0 && recolourRow < texHeight) {
-            int z = recolourRow++, step = displayedSteps[z];
-            if (step > 0) for (int x = 0; x < texWidth; x += step)
-                pixels.fillRect(x, z, Math.min(step, texWidth - x), 1, colour(x, z - z % step, step));
+            int z = recolourRow++;
+            for (int x = 0; x < texWidth; x++) pixels.setPixel(x, z, colour(x, z));
             textureDirty = true;
             if (System.nanoTime() >= deadline) break;
         }
         if (recolourRow == texHeight) recolourRow = -1;
-        ProgressivePreview.Row ready;
-        while (preview != null && (ready = preview.poll()) != null)
-            pendingRows.put(rowKey(ready.z(), ready.step()), ready);
-        while (paintStep > 0 && pendingRows.remove(rowKey(paintZ, paintStep)) != null) {
-            int z = paintZ;
-            for (int x = 0; x < texWidth; x += paintStep) {
-                pixels.fillRect(x, z, Math.min(paintStep, texWidth - x), Math.min(paintStep, texHeight - z), colour(x, z, paintStep));
-            }
-            java.util.Arrays.fill(displayedSteps, z, Math.min(z + paintStep, texHeight), paintStep);
-            if (paintStep == 1) { rowDone.set(z, 1); nextRowToColour = z + 1; }
-            paintZ += paintStep;
-            if (paintZ >= texHeight) { paintZ = 0; paintStep = paintStep == 1 ? 0 : 1; }
+        // finished tiles (drafts first, then full ones) are copied in as they come; a tile is 64 x 64 pixels
+        PreviewTiles.Piece piece;
+        while ((piece = t.poll()) != null) {
+            int x0 = piece.tx() * PreviewTiles.TILE, z0 = piece.tz() * PreviewTiles.TILE;
+            for (int z = z0; z < Math.min(texHeight, z0 + PreviewTiles.TILE); z++)
+                for (int x = x0; x < Math.min(texWidth, x0 + PreviewTiles.TILE); x++) pixels.setPixel(x, z, colour(x, z));
             textureDirty = true;
-            if (paintStep == 0) countSurfaces();
             if (System.nanoTime() >= deadline) break;
         }
-        if (preview != null && preview.failure() != null) {
-            Serilis.LOGGER.error("World preview failed", preview.failure());
-            preview = null;
+        if (t.failure() != null) {
+            Serilis.LOGGER.error("World preview failed", t.failure());
+            tiles = null;
+            return;
         }
-        if (mode == Mode.WIND && !arrowsDrawn && nextRowToColour == texHeight && recolourRow < 0) {
+        if (t.complete() && !surfacesCounted) {
+            surfacesCounted = true;
+            countSurfaces();
+            synchronized (FINISHED) {
+                FINISHED.put(tilesKey, t);
+            }
+        }
+        if (mode == Mode.WIND && !arrowsDrawn && t.complete() && recolourRow < 0) {
             drawWindArrows(pixels);
             arrowsDrawn = true;
             textureDirty = true;
@@ -332,8 +338,9 @@ public class TerrainPreviewScreen extends Screen {
 
     private void countSurfaces() {
         Map<Integer, Integer> counts = new HashMap<>();
+        int[] surfaces = tiles.surfaces;
         for (int i = 0; i < surfaces.length; i++) {
-            if (!generator.shape().contains((int) Math.floor(blockX(i % texWidth)), (int) Math.floor(blockZ(i / texWidth)))) continue;
+            if (surfaces[i] < 0 || tiles.water[i] != Integer.MIN_VALUE) continue;
             if (!generator.blockFor(surfaces[i]).getFluidState().isEmpty()) continue;
             counts.merge(surfaces[i], 1, Integer::sum);
         }
@@ -343,14 +350,13 @@ public class TerrainPreviewScreen extends Screen {
         commonSurfaces = list.subList(0, Math.min(LEGEND_ROWS, list.size()));
     }
 
-    private static int rowKey(int z, int step) { return (Integer.numberOfTrailingZeros(step) << 16) | z; }
-
-    private int colour(int x, int z, int step) {
-        WorldShape shape = generator.shape();
-        if (!shape.contains((int) Math.floor(blockX(x)), (int) Math.floor(blockZ(z)))) return 0; // off the map
-        int terrainColour = terrainColour(x, z, step);
+    private int colour(int x, int z) {
         int i = z * texWidth + x;
-        boolean water = heights[i] < generator.getSeaLevel() - 1 || waterLevels[i] > heights[i];
+        if (!sampled(i)) return 0; // off the map, or not drawn yet
+        PreviewTiles t = tiles;
+        int terrainColour = t.argb[i];
+        boolean water = t.water[i] != Integer.MIN_VALUE;
+        float[] temperature = t.temperature, humidity = t.humidity, windX = t.windX, windZ = t.windZ;
         return switch (mode) {
             case TERRAIN -> terrainColour;
             // climate views keep the terrain's relief visible underneath
@@ -381,8 +387,9 @@ public class TerrainPreviewScreen extends Screen {
         int spacing = 16;
         for (int cz = spacing / 2; cz < texHeight; cz += spacing) {
             for (int cx = spacing / 2; cx < texWidth; cx += spacing) {
-                if (!generator.shape().contains((int) Math.floor(blockX(cx)), (int) Math.floor(blockZ(cz)))) continue;
                 int i = cz * texWidth + cx;
+                if (!sampled(i)) continue;
+                float[] windX = tiles.windX, windZ = tiles.windZ;
                 double speed = Math.sqrt(windX[i] * windX[i] + windZ[i] * windZ[i]);
                 if (speed < 0.5) continue;
                 double dx = windX[i] / speed, dz = windZ[i] / speed, length = Math.min(7, 2 + speed / 3);
@@ -401,27 +408,6 @@ public class TerrainPreviewScreen extends Screen {
             int x = (int) Math.round(x0 + (x1 - x0) * s / steps), z = (int) Math.round(z0 + (z1 - z0) * s / steps);
             if (x >= 0 && z >= 0 && x < texWidth && z < texHeight) pixels.setPixel(x, z, 0xFFFFFFFF);
         }
-    }
-
-    private int terrainColour(int x, int z, int step) {
-        double h = heights[z * texWidth + x];
-        int seaLevel = generator.getSeaLevel();
-        int material = surfaces[z * texWidth + x];
-        BlockState surface = generator.blockFor(material);
-        int base = materialColour(material);
-
-        float brightness;
-        if (surface.getFluidState().isEmpty()) {
-            // hillshade, light from the north-west, plus a little lift with elevation
-            double northWest = heights[Math.max(z - step, 0) * texWidth + Math.max(x - step, 0)];
-            double slope = (h - northWest) / (blocksPerPixel * step) / Math.sqrt(terrain.terrain().verticalScale());
-            double elevation = Math.clamp((h - seaLevel) / (160 * terrain.terrain().verticalScale()), 0, 1);
-            brightness = (float) (Math.clamp(1 + slope * 0.8, 0.6, 1.25) * (0.85 + 0.3 * elevation));
-        } else {
-            // deeper water is darker, as on in-game maps
-            brightness = (float) (1.05 - 0.5 * Math.clamp((seaLevel - 1 - h) / (80 * terrain.terrain().verticalScale()), 0, 1));
-        }
-        return ARGB.scaleRGB(base, Math.clamp(brightness, 0.3F, 1.4F));
     }
 
     /** The colour a surface material shows on the map: its texture's average colour, else its map colour. */
@@ -456,9 +442,9 @@ public class TerrainPreviewScreen extends Screen {
         mapY = areaY + (areaH - mapH) / 2;
         graphics.fill(mapX - 1, mapY - 1, mapX + mapW + 1, mapY + mapH + 1, 0xFF000000);
         graphics.blit(RenderPipelines.GUI_TEXTURED, TEXTURE_ID, mapX, mapY, 0, 0, mapW, mapH, texWidth, texHeight, texWidth, texHeight);
-        if (nextRowToColour < texHeight) {
-            // progress bar along the bottom edge of the map
-            int done = mapW * nextRowToColour / texHeight;
+        if (tiles != null && !tiles.complete()) {
+            // progress bar along the bottom edge of the map (full tiles; drafts show first)
+            int done = (int) (mapW * tiles.progress());
             graphics.fill(mapX, mapY + mapH - 3, mapX + mapW, mapY + mapH, 0x80000000);
             graphics.fill(mapX, mapY + mapH - 3, mapX + done, mapY + mapH, 0xFF7FD06A);
         }
@@ -530,16 +516,15 @@ public class TerrainPreviewScreen extends Screen {
             lines.add(String.format(Locale.ROOT, "x %d, z %d", bx, bz));
             if (!generator.shape().contains(bx, bz)) {
                 lines.add(Component.translatable("serilis.preview.outside").getString());
-            } else if (pz >= rowDone.length() || rowDone.get(pz) != 1) {
+            } else if (!sampled(pz * texWidth + px) || tiles.surfaces[pz * texWidth + px] < 0) {
                 lines.add(Component.translatable("serilis.preview.rendering").getString());
             } else {
                 int i = pz * texWidth + px;
-                lines.add(generator.blockFor(surfaces[i]).getBlock().getName().getString());
-                lines.add(String.format(Locale.ROOT, "ground y %d", (int) Math.floor(heights[i])));
-                if (waterLevels[i] > heights[i] || heights[i] < generator.getSeaLevel() - 1) {
-                    int surface = waterLevels[i] > heights[i] ? waterLevels[i] : generator.getSeaLevel() - 1;
-                    lines.add(String.format(Locale.ROOT, "water %d deep", surface - (int) Math.floor(heights[i])));
-                }
+                PreviewTiles t = tiles;
+                float[] temperature = t.temperature, humidity = t.humidity, windX = t.windX, windZ = t.windZ;
+                lines.add(generator.blockFor(t.surfaces[i]).getBlock().getName().getString());
+                lines.add(String.format(Locale.ROOT, "ground y %d", t.heights[i]));
+                if (t.water[i] != Integer.MIN_VALUE) lines.add(String.format(Locale.ROOT, "water %d deep", t.water[i] - t.heights[i]));
                 double speed = Math.sqrt(windX[i] * windX[i] + windZ[i] * windZ[i]);
                 double bearing = (Math.toDegrees(Math.atan2(windX[i], -windZ[i])) + 360) % 360;
                 lines.add(String.format(Locale.ROOT, "%.1f°C, humidity %.0f%%", temperature[i], humidity[i] * 100));
@@ -573,8 +558,8 @@ public class TerrainPreviewScreen extends Screen {
 
     @Override
     public void removed() {
-        renderGeneration++; // stop any background rows still queued
-        preview = null;
+        renderGeneration++; // stop any background tiles still queued
+        tiles = null;
         closeTexture();
         super.removed();
     }

@@ -44,7 +44,38 @@ public final class MapTileRenderer {
     /** The tile at zoom level {@code lvl} (2^lvl blocks a pixel), or null if {@code cancelled} turned true meanwhile. */
     public static @Nullable Tile render(TerrainSections sections, int lvl, int tx, int tz, IntUnaryOperator materialColour,
                                         Quality quality, BooleanSupplier cancelled) {
-        double bpp = (double) (1L << lvl), x0 = tx * TILE * bpp, z0 = tz * TILE * bpp;
+        double bpp = (double) (1L << lvl);
+        Area area = renderArea(sections, bpp, tx * TILE * bpp, tz * TILE * bpp, materialColour, quality, cancelled);
+        return area == null ? null : area.tile();
+    }
+
+    /**
+     * A rendered area with the surface materials it was coloured from: {@code materials} on a lattice every
+     * {@code stride} pixels ({@code side} across), lattice point (i, j) at pixel (i * stride, j * stride); -1 off the
+     * map. (For the world creation preview: its legend and what lies under the cursor.)
+     */
+    public record Area(Tile tile, int[] materials, int stride, int side) {
+        /** The material nearest a pixel of the tile (at the map's edge, the nearest lattice point still on it; -1 if none). */
+        public int material(int px, int pz) {
+            int i = Math.min(side - 1, (px + stride / 2) / stride), j = Math.min(side - 1, (pz + stride / 2) / stride);
+            int m = materials[j * side + i];
+            if (m >= 0) return m;
+            int i0 = Math.min(side - 1, px / stride), j0 = Math.min(side - 1, pz / stride);
+            for (int dj = 0; dj <= 1; dj++) for (int di = 0; di <= 1; di++) {
+                m = materials[Math.min(side - 1, j0 + dj) * side + Math.min(side - 1, i0 + di)];
+                if (m >= 0) return m;
+            }
+            return -1;
+        }
+    }
+
+    /**
+     * A {@link #TILE}-square area at any scale and origin: pixel (i, j) shows the block at {@code x0 + (i + 0.5) bpp,
+     * z0 + (j + 0.5) bpp} (the map's tiles are the power-of-two scales on the tile grid; the world creation preview
+     * uses its own scale, centred on the origin). Null if {@code cancelled} turned true meanwhile.
+     */
+    public static @Nullable Area renderArea(TerrainSections sections, double bpp, double x0, double z0, IntUnaryOperator materialColour,
+                                            Quality quality, BooleanSupplier cancelled) {
         var terrain = sections.terrain();
         var shape = terrain.shape();
         var hydrology = terrain.hydrology();
@@ -87,7 +118,8 @@ public final class MapTileRenderer {
         }
         if (heightStride > 1) fill(heights, water, off, n, heightStride);
         int cn = TILE / colourStride + 2;
-        int[] colours = new int[cn * cn];
+        int[] colours = new int[cn * cn], materials = new int[cn * cn];
+        java.util.Arrays.fill(materials, -1);
         for (int j = 0; j < cn; j++) {
             if (cancelled.getAsBoolean()) return null;
             for (int i = 0; i < cn; i++) {
@@ -101,8 +133,9 @@ public final class MapTileRenderer {
                     int ti = Math.clamp((int) Math.round((qx - x0) / bpp + 0.5), 0, n - 1), tj = Math.clamp((int) Math.round((qz - z0) / bpp + 0.5), 0, n - 1);
                     return heights[tj * n + ti];
                 };
-                colours[j * cn + i] = materialColour.applyAsInt(sections.mapSurface(cx, cz, h, Double.isInfinite(w) ? Integer.MIN_VALUE : (int) w,
-                        tileHeight, Math.max(1, bpp)));
+                int material = sections.mapSurface(cx, cz, h, Double.isInfinite(w) ? Integer.MIN_VALUE : (int) w, tileHeight, Math.max(1, bpp));
+                materials[j * cn + i] = material;
+                colours[j * cn + i] = materialColour.applyAsInt(material);
             }
         }
         int waterColour = materialColour.applyAsInt(TerrainSections.Material.WATER.id());
@@ -136,7 +169,7 @@ public final class MapTileRenderer {
                 argb[k] = scaleRGB(base, Math.clamp(brightness, 0.3F, 1.4F)) | 0xFF000000;
             }
         }
-        return new Tile(argb, tileHeights, tileWater);
+        return new Area(new Tile(argb, tileHeights, tileWater), materials, colourStride, cn);
     }
 
     private static double smooth(double t) {

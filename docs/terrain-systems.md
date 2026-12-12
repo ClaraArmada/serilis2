@@ -183,3 +183,21 @@ the server picks the height). Zoom runs from 1 block a pixel to the whole planet
 - **Costs** (`perfTest --tests *MapTileBenchmark*`, one thread, full tiles): 25-160 ms on the default planet, 30 ms to
   1.4 s on an Earth-sized one (far zooms cost most: humidity's upwind walk at points kilometres apart); four workers
   give 11-100 tiles/s; a cached tile reads back in 1-3 ms.
+
+## World creation preview
+The preview (Customize on the world creation screen, `client/preview/TerrainPreviewScreen`) draws with the debug
+map's tile renderer since 4 December 2026 (`PreviewTiles`, no client classes): `MapTileRenderer.renderArea` renders a
+64-pixel tile at any scale and origin, so the preview's own scale (the planet across `preview.resolution` pixels,
+centred on 0, 0) gets the map's cheap far-zoom path (base heights with the hydrology's sea, materials on a sparse
+lattice) instead of the full surface rules at every pixel. Workers (`preview.threads`) take a draft of every tile,
+nearest the centre first, then the full tiles (`preview.progressive = false` skips the drafts); each finished tile is
+copied into the texture within `preview.paintMillis` a tick. The temperature is worked out at every pixel (it follows
+the ground and is cheap); humidity and wind on a lattice every 8 pixels, blended. The legend and the readout under
+the cursor use the renderer's material lattice (nearest point). The last three finished previews are kept in memory,
+keyed by the terrain settings, the size and `MapTileRenderer.VERSION`, so going back to one shows it at once.
+
+Same size, four threads (`perfTest --tests *PreviewPipelineBenchmark*`, 256 × 128, rivers routed beforehand; a busy
+machine, so ±30%): default planet, old preview first picture 1.0-1.2 s and finished 31-52 s, new 0.2-0.3 s and
+1.5 s, the debug map 0.1-0.3 s and 0.8-1.5 s; Earth-sized, old 1.6 s and 72-93 s, new 0.4-0.7 s and 2.6-3.2 s, the
+debug map (384 × 256, its nearest zoom) 0.7 s and 3.0 s. Routing the rivers (10-22 s) still comes first for a new
+seed. The old per-pixel sampler (`PreviewSampler`, `ProgressivePreview`) is kept for the benchmark's comparison.
