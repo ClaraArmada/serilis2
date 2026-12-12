@@ -1185,6 +1185,11 @@ or replace the shared atmospheric-state and storm-validation work below.
   generation). Organisms' and the precipitation pass's "is this sea water" used the exact terrain column (~45 ms each
   on Earth, on the server thread); now the distant-view column (~60 µs). Headless harness:
   `-Dserilis.perfHarness=x,z,seconds,speed` with `-Dserilis.tickWatch=50` (`common/debug`).
+- 2026-12-04 — Crusts follow moisture, generator revision 13 (deep: 14; [life](docs/life.md#crusts-follow-moisture-generator-revision-13-4-december-2026)):
+  crust cover rises smoothly with humidity (none when hyperarid, scattered patches in deserts, near-continuous in
+  semi-arid country) instead of 85% of all dry ground, with edges off the 128-block climate grid; distant terrain draws
+  crusts and moss (the dark squares round seen chunks); crusts spread only inside their patches and only when wet
+  (rain, or dew by humidity). Revisions 0-12 unchanged.
 - 2026-12-03 — Water acidity: the carbonate system in the water chemistry (`docs/water-chemistry.md#carbonate-chemistry-ph-and-saturation-3-december-2026`,
   `docs/organisms.md#acid-water-shells-and-skeletons-3-december-2026`; water format 2, format 1 loads). DIC and
   carbonate alkalinity per cell, transported with the rest, give pH, pCO2 and the saturation of calcite and aragonite

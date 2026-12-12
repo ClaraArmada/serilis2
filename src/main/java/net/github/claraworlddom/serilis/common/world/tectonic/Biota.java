@@ -27,8 +27,16 @@ final class Biota {
     private final boolean barren;
     /** Revisions 9-10: the static macroalgae, seagrass and sponges too ({@link TectonicTerrain#staticMacroLife}). */
     private final boolean macroLife;
-    /** Where a crust patch's noise must exceed: lower is more ground covered. */
+    /** Where a crust patch's noise must exceed: lower is more ground covered (before revision 13). */
     private final double crustThreshold;
+    /** Revision 13+: crusts follow moisture ({@link #crustPatch}); the most ground they cover. */
+    private final boolean moistureCrusts;
+    private final double crustScale;
+    /**
+     * Revision 13+: how densely a crust patch is covered, and the scale its patch field's levels are cut with (the
+     * field's standard deviation is 0.19; 0.21 fits its tails better, as BiotaCrustTest measures cover against target).
+     */
+    static final double CRUST_DENSITY = 0.85, CRUST_FIELD_SD = 0.21;
 
     Biota(TectonicTerrain terrain, ClimateModel climate, int seaLevel) {
         this.terrain = terrain;
@@ -38,6 +46,13 @@ final class Biota {
         this.barren = terrain.barren();
         this.macroLife = terrain.staticMacroLife();
         this.crustThreshold = terrain.period().abundantMats() ? -0.45 : barren ? -0.1 : 0.25;
+        this.moistureCrusts = terrain.moistureCrusts();
+        // no plants (Precambrian) leaves crusts the open ground; most where nothing grazes them yet (Early Ediacaran)
+        this.crustScale = terrain.period().abundantMats() ? 0.8 : barren ? 0.65 : 0.35;
+    }
+
+    ClimateModel climate() {
+        return climate;
     }
 
     /** Whether a column's water is sea (as the running world decides it: its natural water at or below sea level). */
@@ -75,8 +90,42 @@ final class Biota {
             case RED_SEAWEED -> noise.noise(x / 50.0, z / 50.0, 6, salt) > 0.3 ? 0.3 : 0;
             case SEA_LETTUCE -> noise.noise(x / 30.0, z / 30.0, 7, salt) > 0.4 ? 0.4 : 0;
             case MOSS -> noise.noise(x / 35.0, z / 35.0, 8, salt) > 0.2 ? 0.5 : 0;
-            case MICROBIAL_CRUST -> noise.noise(x / 22.0, z / 22.0, 9, salt) > crustThreshold ? (crustThreshold < -0.2 ? 0.85 : 0.7) : 0;
+            case MICROBIAL_CRUST -> moistureCrusts ? crustPatch(x, z, salt)
+                    : noise.noise(x / 22.0, z / 22.0, 9, salt) > crustThreshold ? (crustThreshold < -0.2 ? 0.85 : 0.7) : 0;
         };
+    }
+
+    /**
+     * Revision 13+: microbial crust follows moisture. The share of ground it covers comes from the humidity
+     * ({@link Organism#crustCover}, interpolated between climate cells so its edges follow the climate, not the cell
+     * grid); where it lies is a patch field at two scales (blotches a few dozen blocks across, ragged at a few blocks),
+     * cut at the level that leaves that share covered: in dry country scattered patches in bare ground, in damp
+     * country continuous crust with holes. Inside a patch it is dense but not unbroken ({@link #CRUST_DENSITY}).
+     */
+    double crustPatch(double x, double z, int salt) {
+        double share = crustShare(x, z);
+        if (share <= 0) return 0;
+        if (share >= 1) return CRUST_DENSITY;
+        return crustField(x, z, salt) > crustLevel(share) ? CRUST_DENSITY : 0;
+    }
+
+    /** The share of ground inside crust patches at a column (revision 13+). */
+    double crustShare(double x, double z) {
+        return Organism.crustCover(climate.smoothHumidity(x, z), crustScale) / CRUST_DENSITY;
+    }
+
+    double crustField(double x, double z, int salt) {
+        return 0.7 * noise.noise(x / 24.0, z / 24.0, 9, salt) + 0.3 * noise.noise(x / 6.0, z / 6.0, 10, salt);
+    }
+
+    /** The field level exceeded on {@code share} of the ground (a logistic fit to the field's distribution). */
+    static double crustLevel(double share) {
+        return CRUST_FIELD_SD * 0.5513 * Math.log((1 - share) / share);
+    }
+
+    /** The humidity organisms on dry ground judge by: smooth from revision 13, the climate cell's before. */
+    double landHumidity(double x, double z) {
+        return moistureCrusts ? climate.smoothHumidity(x, z) : climate.humidity(x, z);
     }
 
     private double roll(double x, double z, Organism o) {
@@ -139,7 +188,7 @@ final class Biota {
         if (p.material(height + 1) != Material.AIR.id()) return;
         Organism.Substrate ground = substrate(p.material(height));
         if (ground == Organism.Substrate.NONE) return;
-        double temperature = climate.temperature(x, z, height + 1), humidity = climate.humidity(x, z);
+        double temperature = climate.temperature(x, z, height + 1), humidity = landHumidity(x, z);
         if (temperature < 0) return; // under snow
         Organism.Conditions land = new Organism.Conditions(false, false, 0, 15, temperature, ground, humidity);
         // moss in the open needs very wet country (it can't tell shade from generation's side)
@@ -156,7 +205,7 @@ final class Biota {
     /** For the finder: whether an organism would live at a column of known height and water. */
     boolean candidate(Organism o, double x, double z, int height, int waterLevel) {
         if (!allowed(o) || patch(o, x, z) <= 0) return false;
-        double humidity = climate.humidity(x, z);
+        double humidity = o.form == Organism.Form.CARPET ? landHumidity(x, z) : climate.humidity(x, z);
         boolean wet = waterLevel > height;
         return switch (o.form) {
             case FLOATING -> wet && o.thrives(new Organism.Conditions(true, sea(waterLevel), waterLevel - height, 15,

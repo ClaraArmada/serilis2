@@ -47,6 +47,7 @@ public final class BenthicGameTests {
         FUNCTIONS.register("mats_climb_walls_before_topping", () -> BenthicGameTests::matsClimb);
         FUNCTIONS.register("stromatolite_connections_and_bubbles", () -> BenthicGameTests::stromatolites);
         FUNCTIONS.register("detritus_feeds_spreading", () -> BenthicGameTests::detritusFeeds);
+        FUNCTIONS.register("crust_grows_when_wet", () -> BenthicGameTests::crustGrowsWhenWet);
     }
 
     private BenthicGameTests() {
@@ -63,6 +64,11 @@ public final class BenthicGameTests {
             ResourceKey<Consumer<GameTestHelper>> function = ResourceKey.create(Registries.TEST_FUNCTION, id(test));
             event.registerTest(id(test), new FunctionGameTestInstance(function, new TestData<>(environment, id("test_empty"), 200, 0, true)));
         }
+        // (in a batch of its own: adding it to the benthic batch moved the others' places, and detritus_feeds_spreading's
+        // count depends on its surroundings)
+        Holder<TestEnvironmentDefinition<?>> wet = event.registerEnvironment(id("benthic_wet"), new TestEnvironmentDefinition.AllOf(List.of()));
+        ResourceKey<Consumer<GameTestHelper>> crustWet = ResourceKey.create(Registries.TEST_FUNCTION, id("crust_grows_when_wet"));
+        event.registerTest(id("crust_grows_when_wet"), new FunctionGameTestInstance(crustWet, new TestData<>(wet, id("test_empty"), 200, 0, true)));
     }
 
     private static Identifier id(String path) {
@@ -308,5 +314,50 @@ public final class BenthicGameTests {
         helper.assertTrue(spreads[1] > 40, "an unfed crust still spreads: " + report);
         helper.assertTrue(spreads[0] > spreads[1] * 1.25 && spreads[0] < spreads[1] * 2.2, "detritus makes it spread clearly more often, not explosively: " + report);
         helper.succeed();
+    }
+
+    /**
+     * (4 December 2026) A crust grows only when wet: under forced rain it spreads at its usual odds; with the weather
+     * dry (forced to 0 mm/h) only on the dew's chances (0.25 × humidity², 9% at the 0.6 humidity outside Serilis
+     * worlds). Same random ticks for both, new growth cleared each time.
+     */
+    private static void crustGrowsWhenWet(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        helper.setBiome(net.minecraft.world.level.biome.Biomes.PLAINS);
+        for (int x = 0; x < 10; x++) for (int z = 0; z < 5; z++) for (int y = 0; y <= 5; y++) {
+            helper.setBlock(new BlockPos(x, y, z), y == 0 ? Blocks.STONE : y == 1 ? Blocks.SAND : Blocks.AIR);
+        }
+        helper.runAfterDelay(40, () -> {
+            Organism crust = Organism.MICROBIAL_CRUST;
+            BlockState mat = SerilisBlocks.ORGANISMS.get(crust).get().defaultBlockState();
+            net.minecraft.world.level.levelgen.structure.BoundingBox box = net.minecraft.world.level.levelgen.structure.BoundingBox.fromCorners(
+                    helper.absolutePos(new BlockPos(-1, -1, -1)), helper.absolutePos(new BlockPos(11, 6, 6)));
+            int[] spreads = new int[2];
+            try {
+                for (int k = 0; k < 2; k++) {
+                    net.github.claraworlddom.serilis.common.world.weather.PlanetWeather.force(level, box, k == 0 ? 5 : 0);
+                    RandomSource random = RandomSource.create(99);
+                    BlockPos c = helper.absolutePos(new BlockPos(4, 2, 2));
+                    for (int t = 0; t < 8000; t++) {
+                        level.setBlock(c, mat, 2);
+                        BiotaActivity.tickMat(level, c, mat, crust, random);
+                        for (Direction d : Direction.Plane.HORIZONTAL) {
+                            BlockPos n = c.relative(d);
+                            if (level.getBlockState(n).getBlock() instanceof MatBlock) {
+                                spreads[k]++;
+                                level.setBlock(n, Blocks.AIR.defaultBlockState(), 2);
+                            }
+                        }
+                    }
+                }
+            } finally {
+                net.github.claraworlddom.serilis.common.world.weather.PlanetWeather.clearForce(level, box);
+            }
+            String report = String.format(Locale.ROOT, "crust wetness: %d spreads in rain, %d dry, over 8000 random ticks each", spreads[0], spreads[1]);
+            log(report);
+            helper.assertTrue(spreads[0] > 40, "a wet crust spreads: " + report);
+            helper.assertTrue(spreads[1] < spreads[0] * 0.2, "a dry crust spreads only on dew: " + report);
+            helper.succeed();
+        });
     }
 }

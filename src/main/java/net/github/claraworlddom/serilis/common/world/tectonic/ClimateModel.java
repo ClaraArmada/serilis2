@@ -157,6 +157,21 @@ public final class ClimateModel {
         return humidities.get(Math.floorDiv((int) Math.floor(x), CELL_SIZE), 0, Math.floorDiv((int) Math.floor(z), CELL_SIZE));
     }
 
+    /**
+     * Humidity interpolated (bilinearly) between the centres of the four nearest cells: the same values at the cell
+     * centres as {@link #humidity}, but without its steps at the 128-block cell edges. For anything whose boundary on
+     * the ground should follow moisture rather than the cell grid (land crusts from revision 13, organisms in the
+     * running world). Four cached look-ups.
+     */
+    public double smoothHumidity(double x, double z) {
+        double gx = x / CELL_SIZE - 0.5, gz = z / CELL_SIZE - 0.5;
+        int ix = (int) Math.floor(gx), iz = (int) Math.floor(gz);
+        double fx = gx - ix, fz = gz - iz;
+        double h00 = humidities.get(ix, 0, iz), h10 = humidities.get(ix + 1, 0, iz);
+        double h01 = humidities.get(ix, 0, iz + 1), h11 = humidities.get(ix + 1, 0, iz + 1);
+        return (h00 + (h10 - h00) * fx) * (1 - fz) + (h01 + (h11 - h01) * fx) * fz;
+    }
+
     private double computeHumidity(int cellX, int cellZ) {
         double x = (cellX + 0.5) * CELL_SIZE, z = (cellZ + 0.5) * CELL_SIZE;
         // walk upwind to where the air came from...

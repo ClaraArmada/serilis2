@@ -9,7 +9,7 @@ Since 3 December 2026 it is the `period` setting (see [Periods](#periods)).
 
 | Organism | Kind | Lives (all must hold) | Spread odds |
 |---|---|---|---|
-| Microbial crust | microbe | dry ground in the open (sky light 10+), sand, gravel or mud, -12–42 °C, humidity under 0.75 | 1/80 |
+| Microbial crust | microbe | dry ground in the open (sky light 10+), sand, gravel or mud, -12–42 °C, humidity under 0.75; grows only when wet ([crusts follow moisture](#crusts-follow-moisture-generator-revision-13-4-december-2026)) | 1/80 |
 | Sea lettuce | alga | sea, 1–8 deep, light 7+, 3–31 °C, any floor | 1/40 |
 | Kelp | alga | sea, 2+ deep, light 2+, cool (−1–20 °C), rock or gravel, or kelp below; grows upward | 1/50 |
 | Red seaweed | alga | sea, 1–26 deep, −1–29 °C, rock or gravel | 1/50 |
@@ -80,6 +80,37 @@ Cycle it with the "Period" button in the world preview (Customize); the tooltip 
   organisms' rules (see [organisms](organisms.md#nucleation)). Mats are grazed bare and grow back.
 - Tests: `PeriodTest` (helpers, colder by exactly the offset, no plants/animals/soil, more crusts than the Tonian,
   sea matgrounds found); the GameTest saves each period and checks the old-setting mapping.
+
+## Crusts follow moisture (generator revision 13, 4 December 2026)
+New Terran worlds use generator revision 13 (deep preset 14). Revisions 0-12 generate exactly as before
+(`BiotaCrustTest.olderRevisionsUnchanged`; the only generation change is gated on `TectonicTerrain.moistureCrusts()`).
+
+- **The problem**: in an Early Ediacaran world, crusts covered 85% of all open dry ground that suited them, deserts
+  included, and the distant terrain didn't draw them (a thin carpet isn't a solid top), so the chunks a player had
+  seen stood out as dark squares on bare red sand. The climate's humidity is also constant over 128-block cells, so
+  any edge set by humidity ran along the cell grid.
+- **Cover from moisture** (`Organism.crustCover`): none under humidity 0.15 (hyperarid), rising smoothly (about a
+  quarter of the ground at 0.35, a desert; most of it at 0.6) and tapering off again just before the crust's wet limit
+  (0.75). At most 80% in the Early Ediacaran (no plants, nothing grazing), 65% in the Tonian, 35% in a living world
+  (plants take the damp ground). Real biological soil crusts cover up to ~70% of the ground between plants in
+  semi-arid drylands and much less in hyperarid ones (Belnap and Lange 2003).
+- **Where** (`Biota.crustPatch`): a patch field at two scales (blotches a few dozen blocks across, ragged at a few
+  blocks) cut at the level that leaves that share covered (a logistic fit to the field's spread), so dry country has
+  scattered patches in bare ground and damp country continuous crust with holes; 85% of a patch's columns are crust.
+  Humidity is interpolated between the climate's cell centres (`ClimateModel.smoothHumidity`), so cover changes
+  across a landscape, not at cell edges. Measured over a whole 32,768-block planet: generated cover within 0.07 of
+  the target in every humidity band; crust edges fall on climate cell edges no more often than anywhere else.
+- **Distant terrain** draws a dry carpet (crust, moss) on top of the ground it lies on, for every revision, so seen
+  and unseen chunks look alike (`TerrainLodSampler`).
+- **In the running world** (`BiotaActivity`, any revision):
+  - organisms judge the humidity interpolated between cells (where they live and die no longer steps at cell edges);
+  - a crust spreads only onto floors inside its generation patches (`TerrainSections.lifePatch`), so it fills gaps
+    in its patches but doesn't carpet a desert, nor creep outwards from the loaded chunks;
+  - and only while wet (`crustActive`): desert cyanobacteria are dormant when dry and grow for the hours after rain
+    or a heavy dew (Lange 2003; Belnap 2006). In a Serilis world a crust grows while the planetary weather rains on
+    it, otherwise with a chance of 0.25 × humidity² (dew, fog: 3% of its chances in a desert at 0.35, 12% at 0.7).
+    Where a crust used to colonise a neighbouring block in about an hour and a half of random ticks, it now takes a
+    day or more of play in a desert. Other worlds (and the GameTests' superflat) grow as before.
 
 ## Decay, mats on walls and stromatolite forms
 3 December 2026. Not tied to a generator revision: it runs in any world (shaped stromatolites generate only in newly

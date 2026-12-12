@@ -101,6 +101,20 @@ public enum Organism {
         return s == Substrate.SAND || s == Substrate.MUD;
     }
 
+    /**
+     * The share of open dry ground microbial crust covers at a humidity (generator revision 13+, and the patches its
+     * spreading keeps to): none in hyperarid country (under 0.15), rising smoothly through scattered patches in
+     * deserts (about a quarter at 0.35) to near-continuous crust in semi-arid country, tapering off again just before
+     * the crust's wet limit (0.75, where in a living world plants take over). {@code scale} is the most it covers: real
+     * biological soil crusts cover up to ~70% of the ground between plants in semi-arid drylands and much less in
+     * hyperarid ones (Belnap and Lange 2003); with no plants (Precambrian) they had the ground to themselves.
+     */
+    public static double crustCover(double humidity, double scale) {
+        double t = Math.clamp((humidity - 0.15) / 0.5, 0, 1);
+        double wetEdge = Math.clamp((0.75 - humidity) / 0.08, 0, 1);
+        return scale * t * t * (3 - 2 * t) * wetEdge;
+    }
+
     /** Whether it lives here. */
     public boolean thrives(Conditions c) {
         double t = c.temperature;

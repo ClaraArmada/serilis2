@@ -1,5 +1,7 @@
 package net.github.claraworlddom.serilis.common.world.lod;
 
+import net.github.claraworlddom.serilis.common.world.geology.Organism;
+
 import net.github.claraworlddom.serilis.common.world.tectonic.ColumnProfile;
 import net.github.claraworlddom.serilis.common.world.tectonic.TectonicTerrain;
 import net.github.claraworlddom.serilis.common.world.tectonic.TerrainSections;
@@ -124,6 +126,15 @@ public final class TerrainLodSampler {
                 top = y;
                 topMaterial = m;
                 break;
+            }
+        }
+        // a thin dry carpet (microbial crust, moss) colours the ground it lies on, as it does in the loaded world
+        // (without it, distant terrain showed bare ground round the loaded chunks' crusted squares)
+        if (top == profile.height()) {
+            int cover = profile.material(top + 1);
+            if (Material.kind(cover) == Material.LIFE && (Material.variant(cover) & 1) == 0) {
+                Organism o = Organism.values()[(Material.variant(cover) >> 1) % Organism.values().length];
+                if (o.form == Organism.Form.CARPET) topMaterial = cover;
             }
         }
         boolean frozen = profile.hasWater() && waterLevel > height && Material.kind(profile.material(profile.waterLevel())).solid();

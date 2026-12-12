@@ -155,7 +155,44 @@ public final class BiotaActivity {
             return;
         }
         if (random.nextInt(spreadOdds(organism, detritusNear(level, pos, random))) != 0) return;
+        if (organism == Organism.MICROBIAL_CRUST && !crustActive(level, pos, random)) return;
         spreadMat(level, pos, state, organism, face, random);
+    }
+
+    /** The chance, at humidity 1, that dew or fog wets a dry crust enough to grow at a given moment. */
+    public static final double CRUST_DEW = 0.25;
+
+    /**
+     * Whether a crust is wet enough to grow now (4 December 2026). Desert cyanobacteria are dormant when dry and
+     * photosynthesise only for the hours after rain or a heavy dew (Lange 2003; Belnap 2006): so in a Serilis world a
+     * crust grows while it rains on it (the planetary weather) and otherwise only with a chance that rises with the
+     * humidity (dew, fog: {@code CRUST_DEW} x humidity²: 3% in a desert at 0.35, 12% at 0.7). Elsewhere (other
+     * worlds) it grows as before.
+     */
+    public static boolean crustActive(ServerLevel level, BlockPos pos, RandomSource random) {
+        double rain = net.github.claraworlddom.serilis.common.world.weather.PlanetWeather.rainAt(level, pos);
+        if (Double.isNaN(rain)) return true;
+        if (rain >= net.github.claraworlddom.serilis.common.world.weather.PlanetWeather.RAIN_MIN) return true;
+        double humidity = humidity(level, pos);
+        return random.nextDouble() < CRUST_DEW * humidity * humidity;
+    }
+
+    /** The climate's humidity at a column, interpolated between its cells (0.6 outside Serilis worlds). */
+    public static double humidity(ServerLevel level, BlockPos pos) {
+        if (!(level.getChunkSource().getGenerator() instanceof SLChunkGenerator generator)) return 0.6;
+        TerrainSections sections = generator.terrainSections(level.getChunkSource().randomState());
+        return sections.climate().smoothHumidity(sections.terrain().shape().canonicalX(pos.getX()), pos.getZ());
+    }
+
+    /**
+     * Whether a crust may cover the floor at {@code pos}: in a Serilis world with life, only inside the patches
+     * generation would put it in (from revision 13 these follow moisture), so spreading fills gaps in its patches but
+     * doesn't carpet a whole desert, nor run along the edge of the loaded chunks.
+     */
+    static boolean crustRoom(ServerLevel level, BlockPos pos) {
+        if (!(level.getChunkSource().getGenerator() instanceof SLChunkGenerator generator)) return true;
+        TerrainSections sections = generator.terrainSections(level.getChunkSource().randomState());
+        return sections.lifePatch(Organism.MICROBIAL_CRUST, sections.terrain().shape().canonicalX(pos.getX()), pos.getZ()) > 0;
     }
 
     /** Humidity at which bare walls stay damp enough for mats in the open air (spray, seepage, dew). */
@@ -239,6 +276,7 @@ public final class BiotaActivity {
             placed = MatBlock.only(mat.defaultBlockState(), face).setValue(OrganismBlock.WATERLOGGED, wet);
         }
         if (!MatBlock.supports(level, pos.relative(face), face.getOpposite()) || !faceThrives(level, pos, organism, face)) return false;
+        if (organism == Organism.MICROBIAL_CRUST && face == Direction.DOWN && !there.is(mat) && !crustRoom(level, pos)) return false;
         level.setBlock(pos, placed, 3);
         return true;
     }
@@ -333,7 +371,9 @@ public final class BiotaActivity {
             TerrainSections sections = generator.terrainSections(level.getChunkSource().randomState());
             int x = sections.terrain().shape().canonicalX(pos.getX());
             temperature = sections.climate().temperature(x, pos.getZ(), pos.getY());
-            humidity = sections.climate().humidity(x, pos.getZ());
+            // (interpolated between the climate's cells since 4 December 2026, so where organisms live and die doesn't
+            // step at the 128-block cell edges)
+            humidity = sections.climate().smoothHumidity(x, pos.getZ());
             salt = water && pos.getY() <= generator.getSeaLevel() && sea(level, sections, x, pos.getZ(), generator.getSeaLevel());
         } else {
             Holder<Biome> biome = level.getBiome(pos);

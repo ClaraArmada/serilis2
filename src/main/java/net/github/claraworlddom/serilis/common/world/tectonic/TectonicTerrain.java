@@ -233,8 +233,8 @@ public final class TectonicTerrain {
     public WorldScales scales() { return scales; }
     public int generationRevision() { return generationRevision; }
 
-    /** Newest generator revision: 11 is the normal Terran world, 12 the deeper preset (see {@link #deepBasement}). */
-    public static final int LATEST_REVISION = 12;
+    /** Newest generator revision: 13 is the normal Terran world, 14 the deeper preset (see {@link #deepBasement}). */
+    public static final int LATEST_REVISION = 14;
     private final boolean barren;
     private final Period period;
 
@@ -247,7 +247,7 @@ public final class TectonicTerrain {
     /** Even revisions from 2 (the deeper preset) add folded lower-basement domains below the normal Terran floor. */
     public boolean deepBasement() {
         return generationRevision == 2 || generationRevision == 4 || generationRevision == 6 || generationRevision == 8 || generationRevision == 10
-                || generationRevision == 12;
+                || generationRevision == 12 || generationRevision == 14;
     }
 
     /**
@@ -273,6 +273,15 @@ public final class TectonicTerrain {
      * the blooms stay. Older revisions generate exactly as before.
      */
     public boolean staticMacroLife() { return generationRevision >= 9 && generationRevision <= 10; }
+
+    /**
+     * Revisions 13 and 14 (4 December 2026): microbial crusts on dry land follow moisture. How much ground they cover
+     * rises smoothly with the climate's humidity (interpolated between its cells, {@link ClimateModel#smoothHumidity}),
+     * from none in hyperarid country through scattered patches in deserts to near-continuous crust in semi-arid
+     * country, in irregular patches at two scales (see {@code Biota}). Before, crust was all-or-nothing per climate
+     * cell, so its edges ran along the 128-block cell grid.
+     */
+    public boolean moistureCrusts() { return generationRevision >= 13; }
 
     /** The world's sea level (the sea's water surface is a block below it). */
     public int seaLevel() { return seaLevel; }

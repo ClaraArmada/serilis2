@@ -126,6 +126,16 @@ public final class TerrainSections {
         return underground;
     }
 
+    /**
+     * For the running world: how much of the ground at a column lies inside an organism's generation patches (0 outside
+     * them, as {@code Biota} places it), or 1 where this terrain places no life (before revision 9). Crusts spread only
+     * inside their patches, so what grows keeps to where generation would put it: the moisture's pattern, not the
+     * loaded chunks'.
+     */
+    public double lifePatch(net.github.claraworlddom.serilis.common.world.geology.Organism organism, double x, double z) {
+        return underground == null || underground.biota == null ? 1 : underground.biota.patch(organism, x, z);
+    }
+
     /** Diagnostics: aquifers (revision 5+) with their centre within a box. */
     public List<String> listAquifers(double x0, double z0, double x1, double z1) {
         return underground == null ? List.of() : underground.listAquifers(x0, z0, x1, z1);
