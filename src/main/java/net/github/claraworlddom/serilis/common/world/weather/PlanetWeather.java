@@ -172,7 +172,14 @@ public final class PlanetWeather extends SavedData {
 
     /** Thunderstorm strength 0..1. */
     public double storm(double x, double z) {
-        return sample(s -> s.storm, x, z);
+        LocalWeather.Air air = local.at(x,z);
+        return air == null ? sample(s -> s.storm, x, z) : air.storm();
+    }
+
+    public void seedLocal(double x, double z, int radius, double rain, double storm) {
+        if (atmosphere == null || state == null || !LocalWeather.needed(atmosphere.grid)) return;
+        local.seed(state.step, x, z, radius, rain, storm);
+        sent.clear();
     }
 
     /** The wind (m/s): the climate's plus the pressure-driven (storm) part. */

@@ -45,6 +45,12 @@ class AtmosphereTest {
         assertEquals(local.at(384,384).rain(),first.rain()[first.index(1,1)],1e-5);
         assertNotEquals(first.cover()[0],first.cover()[100],1e-5);
         assertNotNull(WeatherSnapshot.decode(first.encode()));
+        var outside = local.at(2176,128);
+        local.seed(state.step,128,128,900,20,1);
+        local.update(model,state,windows,42);
+        assertEquals(20,local.at(128,128).rain());
+        assertEquals(1,local.at(128,128).storm());
+        assertEquals(outside,local.at(2176,128));
         var before = local.at(128,128);
         local.update(model,model.run(state,1),windows,42);
         assertNotEquals(before,local.at(128,128));

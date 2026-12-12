@@ -203,12 +203,17 @@ public final class WeatherCommands {
 
     /** Saturated air with cloud thick enough to rain; snow: also 15 °C colder. */
     private static int rain(CommandContext<CommandSourceStack> c, int radius, int snow) {
-        return editAround(c, radius, snow < 0 ? "Snow clouds seeded (15 °C colder air)" : "Rain clouds seeded", (s, i, weight, ws) -> {
+        int changed = editAround(c, radius, snow < 0 ? "Snow clouds seeded (15 °C colder air)" : "Rain clouds seeded", (s, i, weight, ws) -> {
             if (snow < 0) s.t[i] = (float) Math.max(-20, s.t[i] - 15 * weight);
             double wsNow = Atmosphere.saturation(s.surfaceT[i] + (snow < 0 ? -15 * weight : 0));
             s.q[i] = (float) Math.max(s.q[i], 0.95 * wsNow * weight);
             s.c[i] = (float) Math.max(s.c[i], (Atmosphere.RAIN_THRESHOLD + 1.5) * weight);
         });
+        if (changed > 0) {
+            Vec3 at = c.getSource().getPosition();
+            PlanetWeather.of(c.getSource().getLevel()).seedLocal(at.x, at.z, radius, 6, 0);
+        }
+        return changed;
     }
 
     /** A deep low round the caller, warm and saturated air with towering cloud: a thunderstorm where it is warm enough. */
@@ -223,15 +228,21 @@ public final class WeatherCommands {
             s.q[i] = (float) Math.max(s.q[i], Atmosphere.saturation(s.surfaceT[i] + 4 * weight) * weight);
             s.c[i] = (float) Math.max(s.c[i], 4 * weight);
         });
+        w.seedLocal(at.x, at.z, 900, depth, Math.min(1, depth / 20));
         return n;
     }
 
     private static int clear(CommandContext<CommandSourceStack> c, int radius) {
-        return editAround(c, radius, "Cleared (dry air, no cloud)", (s, i, weight, ws) -> {
+        int changed = editAround(c, radius, "Cleared (dry air, no cloud)", (s, i, weight, ws) -> {
             s.q[i] = (float) Math.min(s.q[i], 0.4 * ws);
             s.c[i] = (float) (s.c[i] * (1 - weight));
             s.p[i] = (float) (s.p[i] + (2 - s.p[i]) * weight);
         });
+        if (changed > 0) {
+            Vec3 at = c.getSource().getPosition();
+            PlanetWeather.of(c.getSource().getLevel()).seedLocal(at.x, at.z, radius, 0, 0);
+        }
+        return changed;
     }
 
     private static int anomaly(CommandContext<CommandSourceStack> c, double celsius, int radius) {

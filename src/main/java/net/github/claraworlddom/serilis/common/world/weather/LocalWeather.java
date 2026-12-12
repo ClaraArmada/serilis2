@@ -12,11 +12,29 @@ import java.util.Map;
 final class LocalWeather {
     static final int CELL = 256, RADIUS = 16;
     record Window(int x, int z) {}
-    record Air(double moist, double cloud, double front, double rain) {}
+    record Air(double moist, double cloud, double front, double rain, double storm) {}
     private Map<Long,Air> cells = Map.of();
     private long step = Long.MIN_VALUE;
 
     void reset() { cells = Map.of(); step = Long.MIN_VALUE; }
+
+    /** Inject a compact weather command into the moving air, even between snapshot ticks. */
+    void seed(long now, double x, double z, int radius, double rain, double storm) {
+        Map<Long, Air> next = new HashMap<>(cells);
+        int range = Math.min(RADIUS + 2, (int) Math.ceil((double) radius / CELL) + 1);
+        for (int j = cell(z) - range; j <= cell(z) + range; j++) {
+            for (int i = cell(x) - range; i <= cell(x) + range; i++) {
+                double d = Math.hypot((i + 0.5) * CELL - x, (j + 0.5) * CELL - z);
+                double strength = 1 - d / Math.max(CELL, radius);
+                if (strength <= 0) continue;
+                if (rain == 0) next.put(key(i,j), new Air(0.35, 0, 0, 0, 0));
+                else next.put(key(i,j), new Air(0.8 + 0.5 * strength, Math.min(1, 1.8 * strength),
+                        3 * storm * strength, rain * strength, storm * strength));
+            }
+        }
+        cells = next;
+        step = now;
+    }
 
     static boolean needed(Atmosphere.Grid g) { return Math.max(g.cellX(),g.cellZ()) > 2048; }
     static int cell(double x) { return (int)Math.floor(x / CELL); }
@@ -38,10 +56,11 @@ final class LocalWeather {
 
     private static Air blend(Air a, Air b, double f) {
         return new Air(a.moist + (b.moist-a.moist)*f, a.cloud + (b.cloud-a.cloud)*f,
-                a.front + (b.front-a.front)*f, a.rain + (b.rain-a.rain)*f);
+                a.front + (b.front-a.front)*f, a.rain + (b.rain-a.rain)*f, a.storm + (b.storm-a.storm)*f);
     }
 
     Air at(double x, double z) {
+        if (cells.isEmpty()) return null;
         double u = x/CELL - 0.5, v = z/CELL - 0.5;
         int i = (int)Math.floor(u), j = (int)Math.floor(v);
         Air a = cells.get(key(i,j)), b = cells.get(key(i+1,j)), c = cells.get(key(i,j+1)), d = cells.get(key(i+1,j+1));
@@ -79,7 +98,12 @@ final class LocalWeather {
                 cloud = Math.clamp(cloud + condensation, 0, 1);
                 double shower = rain * Math.clamp(cloud / Math.max(0.1,cover),0,1.8)
                         + Math.max(0,cloud-0.72)*Math.max(0,vapour-0.65)*36;
-                next.put(k,new Air(vapour, Math.max(0,cloud-shower*0.002), front, shower));
+                double thunder = grid.sample(s.storm,x,z) * Math.min(1, cloud*2);
+                if (upstream != null) {
+                    shower = Math.max(shower, upstream.rain * 0.86);
+                    thunder = Math.max(thunder, upstream.storm * 0.86);
+                }
+                next.put(k,new Air(vapour, Math.max(0,cloud-shower*0.002), front, shower, thunder));
             }
         }
         cells = next;
@@ -98,7 +122,7 @@ final class LocalWeather {
             Air air = cells.get(key(ix,iz));
             snap.cover()[k] = (float) air.cloud;
             snap.rain()[k] = (float) air.rain;
-            snap.storm()[k] = (float) (g.sample(s.storm,x,z)*Math.min(1,air.cloud*2));
+            snap.storm()[k] = (float) air.storm;
             snap.instability()[k] = (float) g.sample(s.instability,x,z);
             snap.base()[k] = (float) (g.sample(s.base,x,z)+air.front*8);
             snap.top()[k] = (float) Math.max(snap.base()[k]+40+air.cloud*100,g.sample(s.top,x,z));

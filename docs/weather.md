@@ -4,6 +4,10 @@
 
 When a forecast cell exceeds 2,048 blocks, nearby players share a 256-block grid. Each receives 33 × 33 cells on the existing weather channel. Wind transports local moisture, cloud and temperature fronts. Local condensation and showers affect server rain checks, cooling and the client view. The renderer adds moving gaps within coarse cells. The global map, wind and storm centres still come from the planet model. Initial planet sampling still takes time. Regional state follows players in memory and restarts from the coarse forecast on reload.
 
+Rain, snow, storm and clear commands also seed the regional cells near the caller. Rain and thunder
+travel with the wind and decay between forecast steps. Changing the coarse weather reinitialises the
+regional window. The near-field seed is bounded by the active weather area.
+
 
 Serilis worlds (every Serilis preset and planet size) have no vanilla weather: no global rain/snow/thunder cycle, no
 rain or snow drawn by biome, no vanilla cloud layer, no sky darkening from a world-wide rain level. Instead one moving
@@ -141,11 +145,11 @@ snapshots and lightning checks (`/serilis weather` shows the running mean). Snap
 
 ## Not yet
 Everything else in the roadmap's section: vertical structure (one column per cell: no wind shear, no layered
-cloud), regional refinement and storm-resolving volumes, lows grown from the dynamics instead of seeded, coastal
+cloud), extended regional coverage and storm-resolving volumes, lows grown from the dynamics instead of seeded, coastal
 breezes at block scale, organised storms (squall lines, supercells, cyclones), hail, the precipitation's water
 reaching the world's water (it neither fills ponds nor dries them), volumetric clouds with self-shadowing and cloud
-shadows, clouds drawn over water and translucent blocks from above (they are drawn before them: looking down on a
-lake through a cloud deck shows the lake over the clouds), lightning flashes in the sky and distant thunder without
+shadows, further checks of the cloud composite after translucent water in both graphics modes,
+lightning flashes in the sky and distant thunder without
 a bolt, and multiplayer agreement of the cloud detail (each client's detail noise drifts on its own; the cells
 agree).
 
