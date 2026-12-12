@@ -70,7 +70,10 @@ Cycle it with the "Period" button in the world preview (Customize); the tooltip 
   the Tonian's -0.1), and living stromatolites grow on ordinary shallow sea floors (at or a block below sea level,
   over 12 °C, wide patches), not only in hypersaline lagoons and crater lakes: with nothing yet grazing or burrowing,
   Proterozoic shallow seas were a "matground" (Seilacher 1999; Bottjer et al. 2000). `/serilis find stromatolites`
-  reports these as "shallow sea matground".
+  reports these as "shallow sea matground". From generator revision 13 (4 December 2026) the reefs follow the fossil
+  record instead: patch reefs on warm carbonate platforms in the Early Ediacaran, widespread ones in the Tonian, rare
+  relicts in the Cenozoic, and heads only in standing water (see
+  [surface geology](surface-geology.md#stromatolites)). The microbial crusts are unchanged.
 - **Cooler climate**: `Period.temperatureOffset()` (-2.5 °C), added in `ClimateModel.temperature` only for this
   period; the Ediacaran sits between the Marinoan and Gaskiers glaciations and was cooler than today. Humidity and wind
   are unchanged.

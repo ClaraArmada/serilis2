@@ -267,6 +267,18 @@ public final class TectonicTerrain {
     public boolean hasLife() { return generationRevision >= 9; }
 
     /**
+     * The first revision whose stromatolite reefs follow the period ({@link Period#stromatoliteReefs}: widespread in
+     * the Tonian, patchy on carbonate platforms in the Early Ediacaran, rare relicts in the Cenozoic) and whose living
+     * heads grow only in standing water, never on the swash of sand flats (see {@code SurfaceGeology.periodReefs}).
+     * 4 December 2026, before it shipped: meant to join the next revision pair (13 Terran, 14 deep), whichever
+     * number that ends up as.
+     */
+    public static final int REV_STROMATOLITE_RANGE = 13;
+
+    /** Stromatolite reefs by period, and living heads only in standing water (from {@link #REV_STROMATOLITE_RANGE}). */
+    public boolean periodStromatolites() { return generationRevision >= REV_STROMATOLITE_RANGE; }
+
+    /**
      * Whether generation places the static macroalgae, seagrass and sponge blocks (sea lettuce, kelp, red seaweed,
      * seagrass, sargassum, sea sponges): revisions 9 and 10 only. From revision 11 (3 December 2026, before it shipped)
      * these are evolving organisms that arise in the world instead (see {@code Lineage}); the mats (crusts, moss) and

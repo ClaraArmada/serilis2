@@ -95,7 +95,7 @@ public class StromatoliteBlock extends Block implements SimpleWaterloggedBlock {
     }
 
     /** The shape from the form's boxes (see {@link StromatoliteForm}). */
-    private static VoxelShape shape(BlockState state) {
+    static VoxelShape shape(BlockState state) {
         StromatoliteForm form = state.getValue(FORM).form();
         boolean up = state.getValue(UP);
         VoxelShape shape = Shapes.empty();

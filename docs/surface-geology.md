@@ -39,8 +39,44 @@ Rock-model blocks (the loose-rock shapes) with a manganese-oxide texture, genera
     reefs).
   - Heads on a jittered grid: columns and clubs 2–4 blocks tall and domes up to 5 across, growing up to the water
     surface, some standing a block out of it.
-- **Sub-fossil** (`biogenic/fossil_stromatolite`) heads on the dry shore terraces up to 5 blocks above a saline crater
-  lake, left as the lake fell.
+- **By period** (revision 13+, `TectonicTerrain.REV_STROMATOLITE_RANGE`; 4 December 2026). Before it, the Early
+  Ediacaran put heads on almost every warm shallow sea floor (about 30% of the shallow columns of the play-tested
+  coast), the Tonian had only the Cenozoic's lagoons, and heads grew on floors under a single block of water: the swash
+  of sand flats flush with the sea and one-block pits in them, so mat-topped heads stood on dry sand. Now
+  (`SurfaceGeology.periodReefs`, `Period.stromatoliteReefs`), following the fossil record (stromatolite diversity
+  peaked about 1.25 Ga and fell through the Neoproterozoic as grazers, burrowers and algae spread and carbonate
+  chemistry changed; Awramik 1971, Walter and Heys 1985, Grotzinger 1990, Riding 2006):
+  - hypersaline lagoons and saline crater lakes keep their reefs in every period (the lagoon's warmth is judged before
+    the period's cooling, so a cooler period keeps the same arid coasts); in the Cenozoic only the more restricted half
+    of those lagoons hold reefs (Hamelin Pool, not all of Shark Bay);
+  - **Tonian** (widespread): warm (over 12 °C) carbonate platforms (a limestone or dolomite floor) mostly covered (80%
+    of head sites taken), with patches on other shallow floors;
+  - **Early Ediacaran** (patchy): patch reefs only on warm (over 15 °C) carbonate platforms, in patches of a few
+    hundred blocks inside platform-scale (kilometres) areas, 60% of head sites, 5 blocks apart; thrombolites were
+    rising (not modelled yet);
+  - **Cenozoic** (relict): beyond the lagoons, only rare subtidal reefs on hot (over 24 °C) carbonate platforms (the
+    Exuma Cays, Bahamas);
+  - living heads only where the floor has at least 2 blocks of water over it, and a head stands a block out of the
+    water (an intertidal head, wetted by every tide) only where the floor is 3 or more down. Minecraft has no tides,
+    so a floor under one block of water is the swash at a flat's edge.
+
+  Measured (`StromatoliteRangeTest`, test planet, 2,500 columns 2-5 blocks deep): living head columns are 6.0% of them
+  in the Tonian, 2.5% in the Early Ediacaran and 0.12% in the Cenozoic. On the play-tested Earth-sized coast (seed
+  -3229385190920398495 terrain, around -372007, 538447) 29.6% of the shallow columns had heads at revision 12 and
+  1.9% at revision 14, none on dry ground or more than a block out of the water
+  (`build/reports/strat-2026-12-04/user_area_before_after.png`: revision 12 Ediacaran, then revision 14 Ediacaran,
+  Tonian, Cenozoic). `/serilis find stromatolites` reports "carbonate platform reef", "patch reef on a carbonate
+  platform" or "subtidal reef (relict)" for these.
+- **Sub-fossil** heads on the dry shore terraces up to 5 blocks above a saline crater lake, left as the lake fell.
+  Since 4 December 2026 these are `biogenic/fossil_stromatolite_head` (`FossilStromatoliteBlock`): the living forms'
+  shapes and joins (same block-state properties, models built from `StromatoliteForm`), lithified: pale, faintly
+  laminated sides (the living side's laminae, recrystallised paler and lightly etched, with a few solution pits) and a
+  weathered top with the laminae showing as concentric rings; no mat, no oxygen, no growth. The chunk generator writes
+  the head wherever fossil-stromatolite material stands above the column's ground (any revision: the material is
+  unchanged, so maps and checksums are too). Inside the rock (the ancient reef horizons below) the fossil reef stays
+  the full block `biogenic/fossil_stromatolite`, as a cut face through a reef bed; its texture is now the same
+  lithified laminae. `tools/strom_render.py` draws either (`STROM_BLOCK=fossil_stromatolite_head`):
+  `build/reports/strat-2026-12-04/forms_living_vs_fossil.png`.
 - **Ancient** (fossil) ones only inside old carbonate platforms: a dolomite unit of formation order
   `Geology.ANCIENT_ORDER` at the top of the old chemical package (banded iron and chert) and on some shields. Each bed
   holds one to three reef horizons that follow it through its folds, each a field of heads on a 9–12 block lattice. Each

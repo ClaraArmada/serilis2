@@ -113,6 +113,7 @@ public class SerilisItems {
         volcanic.add(ITEMS.registerSimpleBlockItem("volcanic/pillow_basalt", SerilisBlocks.PILLOW_BASALT));
         volcanic.add(ITEMS.registerSimpleBlockItem("volcanic/hyaloclastite", SerilisBlocks.HYALOCLASTITE));
         for (Deposit d : Deposit.values()) volcanic.add(ITEMS.registerSimpleBlockItem(d.path(), SerilisBlocks.DEPOSITS.get(d)));
+        volcanic.add(ITEMS.registerSimpleBlockItem("biogenic/fossil_stromatolite_head", SerilisBlocks.FOSSIL_STROMATOLITE_HEAD));
         VOLCANIC = List.copyOf(volcanic);
     }
 

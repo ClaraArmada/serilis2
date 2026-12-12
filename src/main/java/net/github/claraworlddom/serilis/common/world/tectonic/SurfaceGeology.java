@@ -544,9 +544,12 @@ final class SurfaceGeology {
         int height = p.height(), water = p.waterLevel();
         // the climate's own humidity (not the ground's, which is displaced to bend soil boundaries), as the finder uses
         double humidity = climate.humidity(x, z);
-        boolean lagoon = water <= seaLevel && water >= seaLevel - 1 && humidity < 0.36 && climate.temperature(x, z, seaLevel) > 21
-                && noise.noise(x / 90.0, z / 90.0, 5, SALT + 13) > 0.05;
+        boolean lagoon = lagoon(x, z, water, humidity);
         boolean crater = !lagoon && humidity < 0.5 && inCraterLake(x, z);
+        if (terrain.periodStromatolites()) {
+            periodReefs(x, z, p, lagoon, crater, depth);
+            return;
+        }
         if (!lagoon && !crater && !matground(x, z, water)) return;
         Head head = head(x, z, crater ? 5.0 : 4.0);
         if (head == null) return;
@@ -566,6 +569,87 @@ final class SurfaceGeology {
     private boolean matground(double x, double z, int water) {
         return terrain.period().abundantMats() && water <= seaLevel && water >= seaLevel - 1
                 && climate.temperature(x, z, seaLevel) > 12 && noise.noise(x / 90.0, z / 90.0, 5, SALT + 13) > -0.25;
+    }
+
+    // ---------------------------------------------------------------- stromatolites by period (revision 13+)
+
+    /**
+     * Living stromatolites from {@link TectonicTerrain#REV_STROMATOLITE_RANGE}: where and how thickly reefs grow follows
+     * the period ({@link Period#stromatoliteReefs}), and heads grow only in standing water.
+     * <ul>
+     *     <li>Hypersaline lagoons and saline crater lakes keep their reefs in every period: grazers can't live there.</li>
+     *     <li>Ordinary shallow seas ({@link #platformReef}): the Tonian's broad carbonate platforms, the Early
+     *     Ediacaran's patchy reefs on them, the Cenozoic's rare subtidal heads.</li>
+     *     <li>Not where the floor is under a single block of water: Minecraft has no tides, so that is the swash at
+     *     the edge of a sand flat or a pit in it, and heads there stood on dry sand. A head reaches a block out of the
+     *     water (the intertidal heads of Hamelin Pool, wetted by every tide) only where it stands in three or more.</li>
+     * </ul>
+     */
+    private void periodReefs(double x, double z, ColumnProfile p, boolean lagoon, boolean crater, int depth) {
+        if (depth < MIN_REEF_DEPTH) return;
+        double occupancy = lagoon || crater ? 0.8 : platformReef(x, z, p);
+        if (occupancy <= 0) return;
+        Head head = head(x, z, crater ? 5.0 : lagoon ? 4.0 : PLATFORM_SPACING, occupancy);
+        if (head == null) return;
+        int height = p.height(), water = p.waterLevel();
+        int top = Math.min(height + (int) Math.round(head.height), water + (head.emergent && depth >= EMERGENT_DEPTH ? 1 : 0));
+        if (top <= height) return;
+        int[] layers = new int[top - height];
+        java.util.Arrays.fill(layers, Material.DEPOSIT.with(Deposit.STROMATOLITE.ordinal()));
+        p.cap(top, layers);
+    }
+
+    /**
+     * A warm, arid, hypersaline coastal lagoon (Shark Bay). From revision 13 its warmth is judged before the period's
+     * cooling ({@link Period#temperatureOffset}): the same arid coasts stay hypersaline refuges in a slightly cooler
+     * world (evaporation, not a degree or two, makes them hypersaline), so the earlier periods keep them too; in the
+     * Cenozoic only the more restricted half of them hold reefs.
+     */
+    private boolean lagoon(double x, double z, int water, double humidity) {
+        boolean byPeriod = terrain.periodStromatolites();
+        double warmth = climate.temperature(x, z, seaLevel) - (byPeriod ? terrain.period().temperatureOffset() : 0);
+        // today only the most restricted lagoons keep them (Hamelin Pool, not the rest of Shark Bay)
+        double patch = byPeriod && terrain.period().stromatoliteReefs() == Period.Reefs.RELICT ? 0.3 : 0.05;
+        return water <= seaLevel && water >= seaLevel - 1 && humidity < 0.36 && warmth > 21
+                && noise.noise(x / 90.0, z / 90.0, 5, SALT + 13) > patch;
+    }
+
+    /** Revision 13+: living heads only where the floor has at least this much water over it. */
+    static final int MIN_REEF_DEPTH = 2;
+    /** Revision 13+: a head may stand a block out of the water only where the floor is this deep. */
+    static final int EMERGENT_DEPTH = 3;
+    /** Head spacing in an open-sea reef (blocks; hypersaline ones are packed closer, 4). */
+    static final double PLATFORM_SPACING = 5.0;
+
+    /**
+     * Whether an ordinary shallow sea floor (not a hypersaline refuge) holds a stromatolite reef, and how thickly
+     * (the share of head sites taken; 0 for none). Reefs need warm water at sea level and, except in the Tonian, a
+     * carbonate platform under them (a limestone or dolomite floor: stromatolites built the Proterozoic platforms).
+     * <ul>
+     *     <li>{@link Period.Reefs#WIDESPREAD} (Tonian): stromatolites were still near their peak (their diversity
+     *     peaked about 1.25 Ga and fell through the Neoproterozoic; Awramik 1971, Grotzinger 1990): most warm carbonate
+     *     platforms are covered, with patches on other shallow floors.</li>
+     *     <li>{@link Period.Reefs#PATCHY} (Early Ediacaran): fewer and more restricted, as grazing and burrowing began
+     *     and thrombolites rose (Walter and Heys 1985; Riding 2006): patch reefs on warm carbonate platforms, with bare
+     *     floor between them and whole platforms without any.</li>
+     *     <li>{@link Period.Reefs#RELICT} (Cenozoic): rare relicts; beyond the hypersaline lagoons only the odd subtidal
+     *     reef on a hot carbonate platform, swept by tidal currents and ooid sand (the Exuma Cays, Bahamas: Dill et al.
+     *     1986, Reid et al. 1995).</li>
+     * </ul>
+     */
+    double platformReef(double x, double z, ColumnProfile p) {
+        int water = p.waterLevel();
+        if (water > seaLevel || water < seaLevel - 1) return 0;
+        double temperature = climate.temperature(x, z, seaLevel);
+        boolean carbonate = carbonate(p.strata().rockAt(p.height())) || carbonate(p.strata().rockAt(p.height() - 3));
+        double patch = noise.noise(x / 90.0, z / 90.0, 5, SALT + 13);
+        return switch (terrain.period().stromatoliteReefs()) {
+            case WIDESPREAD -> temperature <= 12 ? 0 : carbonate ? (patch > -0.25 ? 0.8 : 0) : patch > 0.35 ? 0.5 : 0;
+            case PATCHY -> temperature > 15 && carbonate && patch > 0.1
+                    && noise.noise(x / 1400.0, z / 1400.0, 6, SALT + 15) > -0.15 ? 0.6 : 0;
+            case RELICT -> temperature > 24 && carbonate && patch > 0.6
+                    && noise.noise(x / 1400.0, z / 1400.0, 6, SALT + 15) > 0.35 ? 0.4 : 0;
+        };
     }
 
     /** Sub-fossil heads on the dry shore terraces of a saline crater lake, left as its water fell. */
@@ -596,10 +680,15 @@ final class SurfaceGeology {
 
     /** The head of a living stromatolite field covering a column, if any: columns, clubs and domes on a jittered grid. */
     private Head head(double x, double z, double spacing) {
+        return head(x, z, spacing, 0.8);
+    }
+
+    /** {@link #head} with {@code occupancy} of the grid's sites taken by a head. */
+    private Head head(double x, double z, double spacing, double occupancy) {
         int gx = (int) Math.floor(x / spacing), gz = (int) Math.floor(z / spacing);
         for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
             long ch = noise.hash(gx + i, 9, gz + j, SALT + 14);
-            if (roll(ch, 1) > 0.8) continue;
+            if (roll(ch, 1) > occupancy) continue;
             double hx = (gx + i + 0.25 + 0.5 * roll(ch, 2)) * spacing, hz = (gz + j + 0.25 + 0.5 * roll(ch, 3)) * spacing;
             boolean dome = roll(ch, 4) < 0.35;
             double r = dome ? 1.6 + 0.8 * roll(ch, 5) : 0.9 + 0.7 * roll(ch, 5);
@@ -731,12 +820,21 @@ final class SurfaceGeology {
             case STROMATOLITES -> {
                 if (g[1] <= g[0]) return null;
                 int depth = g[1] - g[0];
-                if (depth < 1 || depth > 5) return null;
+                boolean byPeriod = terrain.periodStromatolites();
+                if (depth < (byPeriod ? MIN_REEF_DEPTH : 1) || depth > 5) return null;
                 double humidity = climate.humidity(x, z);
-                boolean lagoon = g[1] <= seaLevel && g[1] >= seaLevel - 1 && humidity < 0.36 && climate.temperature(x, z, seaLevel) > 21
-                        && noise.noise(x / 90.0, z / 90.0, 5, SALT + 13) > 0.05;
+                boolean lagoon = lagoon(x, z, g[1], humidity);
                 if (lagoon) return "hypersaline lagoon";
                 if (humidity < 0.5 && inCraterLake(x, z)) return "saline crater lake";
+                if (byPeriod) {
+                    ColumnProfile floor = new ColumnProfile(g[0], g[1], true, geology.column(x, z, g[0]));
+                    if (platformReef(x, z, floor) <= 0) return null;
+                    return switch (terrain.period().stromatoliteReefs()) {
+                        case WIDESPREAD -> "carbonate platform reef";
+                        case PATCHY -> "patch reef on a carbonate platform";
+                        case RELICT -> "subtidal reef (relict)";
+                    };
+                }
                 return matground(x, z, g[1]) ? "shallow sea matground" : null;
             }
             case ANCIENT_STROMATOLITES -> {

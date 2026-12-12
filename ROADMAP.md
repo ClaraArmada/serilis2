@@ -1012,6 +1012,9 @@ failure; add moving collapse bodies later, then connect them to large events.
   hyphae and decomposing enzymes: see Done).
 - 🟢 Detritus carried by currents and turbidity flows; oil and coal from buried black shale and peat (buried
   detritus compacting into black shale, mudstone, limestone and peat is done: see Done, 3 December 2026).
+- 🟢 **Thrombolites** (clotted, unlaminated microbialites) as the Ediacaran's rising reef builders beside
+  stromatolites, and dead/sub-fossil heads on raised shorelines of hypersaline lagoons (Hamelin Pool's old beach
+  ridges) now that `biogenic/fossil_stromatolite_head` exists.
 - 🟢 Mats and stromatolites, next: living stromatolites growing (a layer a long while), mats on ceilings and overhangs,
   flow (currents) as a condition for wall mats, grazers stripping mats, generation placing wall mats on cliffs.
 
@@ -1199,6 +1202,17 @@ or replace the shared atmospheric-state and storm-validation work below.
 - 2026-12-04 — World preview drawn with the debug map's tiles at its own scale (`docs/terrain-systems.md#world-creation-preview`):
   256 × 128 finishes in about 1.5 s on the default planet and 3 s on an Earth-sized one (was 30-90 s), first picture
   under a second; finished previews kept per settings.
+- 2026-12-04 — Stromatolites by period, heads only in water, fossil heads, distant shores
+  (`docs/surface-geology.md#stromatolites`, `docs/lod-water-checks.md#shores-stromatolites-and-sampled-cells-4-december-2026`).
+  Generator revision 13/14 (`TectonicTerrain.REV_STROMATOLITE_RANGE`, presets moved to 13/14; to be merged with the
+  other revision-13 terrain changes): reefs follow the fossil record (Tonian widespread on carbonate platforms, Early
+  Ediacaran patch reefs on them, Cenozoic rare relicts; hypersaline lagoons and crater lakes in every period), living
+  heads only on floors with 2+ blocks of water and a block out of it only from 3; revision 12 and older unchanged.
+  Fossil stromatolite heads above the ground are a shaped `biogenic/fossil_stromatolite_head` (living forms,
+  lithified textures, dead); the in-rock fossil block keeps its full block with the same laminae. Distant terrain no
+  longer drowns sand flats flush with the sea, reads heads at the surface as ice plates, or lifts sampled cells on a
+  head; coastlines run inside cells from sub-cell shore samples instead of cell edges; `lod.blockDetail` defaults
+  to 1.
 - 2026-12-03 — Water acidity: the carbonate system in the water chemistry (`docs/water-chemistry.md#carbonate-chemistry-ph-and-saturation-3-december-2026`,
   `docs/organisms.md#acid-water-shells-and-skeletons-3-december-2026`; water format 2, format 1 loads). DIC and
   carbonate alkalinity per cell, transported with the rest, give pH, pCO2 and the saturation of calcite and aragonite

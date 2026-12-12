@@ -17,15 +17,17 @@ mode = sys.argv[3] if len(sys.argv) > 3 else 'new'
 heads_only = len(sys.argv) > 4 and sys.argv[4] == 'heads'
 M = root + '/assets/serilis/models/block/biogenic/'
 T = root + '/assets/serilis/textures/block/biogenic/'
-side_tex = Image.open(T + 'stromatolite_side.png').convert('RGB')
-top_tex = Image.open(T + 'stromatolite_top.png').convert('RGB')
+# STROM_BLOCK=fossil_stromatolite_head draws the fossil heads (same models, lithified textures)
+STROM_BLOCK = os.environ.get('STROM_BLOCK', 'stromatolite')
+side_tex = Image.open(T + STROM_BLOCK + '_side.png').convert('RGB')
+top_tex = Image.open(T + STROM_BLOCK + '_top.png').convert('RGB')
 SAND = (196, 178, 128)
 FORMS = ['columnar', 'conical', 'branching', 'domal', 'stemmed']
 FULL_UNDER = {'domal'}  # forms whose block under another fills its cell (StromatoliteForm.fillsUnder)
 
 
 def load(name):
-    p = M + 'stromatolite_' + name + '.json'
+    p = M + STROM_BLOCK + '_' + name + '.json'
     if not os.path.exists(p): return None
     els = json.load(open(p))['elements']
     return [(e['from'], e['to'], (e['faces']['up']['texture'] == '#top', e['faces']['north']['texture'] == '#top')) for e in els]

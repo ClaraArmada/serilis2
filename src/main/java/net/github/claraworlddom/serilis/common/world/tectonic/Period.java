@@ -60,6 +60,32 @@ public enum Period {
         return this == EARLY_EDIACARAN;
     }
 
+    /** How widespread stromatolite reefs are in ordinary shallow seas (generator revision 13+; see {@link #stromatoliteReefs}). */
+    public enum Reefs {
+        /** Rare relicts: hypersaline lagoons and saline lakes, and the odd subtidal reef (the Cenozoic). */
+        RELICT,
+        /** Patch reefs on warm carbonate platforms (the Early Ediacaran). */
+        PATCHY,
+        /** Most warm carbonate platforms covered (the Tonian). */
+        WIDESPREAD
+    }
+
+    /**
+     * Stromatolite reefs in the shallow seas, from the fossil record: their diversity and abundance peaked about
+     * 1.25 billion years ago and fell through the Neoproterozoic as grazing and burrowing animals, competing algae and
+     * changing carbonate chemistry took their toll (Awramik 1971; Walter and Heys 1985; Grotzinger 1990; Riding 2006).
+     * Tonian ones still covered the carbonate platforms; by the Early Ediacaran they were patchier, and thrombolites
+     * (clotted, not laminated, microbialites) were on the rise; today they are relicts of hypersaline and other
+     * extreme settings (Shark Bay, Lake Thetis) and of a few current-swept subtidal channels (the Bahamas).
+     */
+    public Reefs stromatoliteReefs() {
+        return switch (this) {
+            case CENOZOIC -> Reefs.RELICT;
+            case EARLY_EDIACARAN -> Reefs.PATCHY;
+            case TONIAN -> Reefs.WIDESPREAD;
+        };
+    }
+
     /**
      * Added to the climate's temperatures, in °C. The Early Ediacaran comes just after the Marinoan snowball glaciation
      * and before the Gaskiers one, and was somewhat cooler than today; -2.5 °C is a modest global offset.

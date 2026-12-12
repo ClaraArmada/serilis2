@@ -388,7 +388,8 @@ public final class AssetGen {
         }
         for (Deposit d : Deposit.values()) {
             String block = d.path();
-            texture("block/" + block, VolcanicArt.deposit(d));
+            // fossil stromatolite rock: a cut face through a reef bed shows the same laminae as a living head's side
+            texture("block/" + block, d == Deposit.FOSSIL_STROMATOLITE ? LifeArt.fossilStromatoliteSide() : VolcanicArt.deposit(d));
             if (d == Deposit.POLYMETALLIC_NODULE) {
                 // a lumpy rock shape: limestone's loose-rock models and blockstate with the nodule texture
                 for (String model : LOOSE_ROCK_MODELS) {
@@ -403,7 +404,7 @@ public final class AssetGen {
                 model("item/" + block, "{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"" + ref(sprite) + "\"}}");
                 write("assets/" + MOD + "/items/" + block + ".json", itemDefinition("item/" + block));
             } else if (d == Deposit.STROMATOLITE) {
-                stromatolite(block);
+                stromatolite(block, true);
             } else {
                 model("block/" + block, cubeAll(block));
                 write(blockstate(block), "{\"variants\":{\"\":{\"model\":\"" + ref("block/" + block) + "\"}}}");
@@ -416,6 +417,13 @@ public final class AssetGen {
             (d == Deposit.OCHRE_MAT || d == Deposit.ALGAL_MAT || d == Deposit.ALTERED_CLAY ? shovel : pickaxe).add(MOD + ":" + block);
             motion.add(MOD + ":" + block);
         }
+        // fossil stromatolite heads standing where they grew: the living forms, lithified (FossilStromatoliteBlock)
+        String head = "biogenic/fossil_stromatolite_head";
+        stromatolite(head, false);
+        selfDrop(head);
+        lang.put("block." + MOD + "." + head.replace('/', '.'), "Fossil Stromatolite Head");
+        pickaxe.add(MOD + ":" + head);
+        motion.add(MOD + ":" + head);
     }
 
     /**
@@ -481,10 +489,11 @@ public final class AssetGen {
      * the tops of heads and laminated carbonate on the sides; a multipart blockstate picks them. The full block
      * ("massive": old saves) has the mat on top too.
      */
-    private void stromatolite(String block) throws IOException {
+    private void stromatolite(String block, boolean living) throws IOException {
+        // a fossil head: the same forms and joins, lithified, its top weathered bare (no mat anywhere)
         String side = "block/" + block + "_side", top = "block/" + block + "_top";
-        texture(side, LifeArt.stromatoliteSide());
-        texture(top, LifeArt.stromatoliteTop());
+        texture(side, living ? LifeArt.stromatoliteSide() : LifeArt.fossilStromatoliteSide());
+        texture(top, living ? LifeArt.stromatoliteTop() : LifeArt.fossilStromatoliteTop());
         model("block/" + block, "{\"parent\":\"minecraft:block/cube_bottom_top\",\"textures\":{\"top\":\"" + ref(top) + "\",\"side\":\""
                 + ref(side) + "\",\"bottom\":\"" + ref(side) + "\"}}");
         StringBuilder parts = new StringBuilder("{\"multipart\":[{\"when\":{\"form\":\"massive\"},\"apply\":{\"model\":\"" + ref("block/" + block) + "\"}}");
@@ -492,7 +501,7 @@ public final class AssetGen {
         for (net.github.claraworlddom.serilis.common.world.geology.StromatoliteForm f : net.github.claraworlddom.serilis.common.world.geology.StromatoliteForm.SHAPED) {
             for (int up = 0; up < 2; up++) for (int down = 0; down < 2; down++) {
                 String name = "block/" + block + "_" + f.id() + (up == 1 ? "_shaft" : "_head") + (down == 1 ? "" : "_base");
-                model(name, boxesModel(f.core(up == 1, down == 1), up == 0, up == 0 ? matSidesFrom(f, f.core(false, down == 1)) : Double.NaN, side, top));
+                model(name, boxesModel(f.core(up == 1, down == 1), up == 0, up == 0 && living ? matSidesFrom(f, f.core(false, down == 1)) : Double.NaN, side, top));
                 parts.append(",{\"when\":{\"form\":\"").append(f.id()).append("\",\"up\":\"").append(up == 1).append("\",\"down\":\"").append(down == 1)
                         .append("\"},\"apply\":");
                 if (up == 1) parts.append("{\"model\":\"").append(ref(name)).append("\"}}");
@@ -501,7 +510,7 @@ public final class AssetGen {
                     parts.append("[{\"model\":\"").append(ref(name)).append("\"}");
                     for (int v = 1; v < net.github.claraworlddom.serilis.common.world.geology.StromatoliteForm.VARIANTS; v++) {
                         double[][] head = f.core(false, down == 1, v);
-                        model(name + "_v" + v, boxesModel(head, true, matSidesFrom(f, head), side, top));
+                        model(name + "_v" + v, boxesModel(head, true, living ? matSidesFrom(f, head) : Double.NaN, side, top));
                         parts.append(",{\"model\":\"").append(ref(name + "_v" + v)).append("\"}");
                     }
                     parts.append("]}");

@@ -278,6 +278,13 @@ public class SerilisBlocks {
         DEPOSITS = Collections.unmodifiableMap(deposits);
     }
 
+    /**
+     * A fossil stromatolite head standing where it grew, shaped like a living one ({@link FossilStromatoliteBlock});
+     * generation puts it where fossil stromatolite stands above the ground (4 December 2026).
+     */
+    public static final DeferredBlock<FossilStromatoliteBlock> FOSSIL_STROMATOLITE_HEAD = BLOCKS.registerBlock("biogenic/fossil_stromatolite_head",
+            FossilStromatoliteBlock::new, p -> p.mapColor(MapColor.SAND).requiresCorrectToolForDrops().strength(1.4F, 6.0F).sound(SoundType.CALCITE));
+
     // life //
 
     /** Algae, seagrass, sponges, moss, floating mats and microbial crusts ({@code life/<organism>}); see {@link Organism}. */

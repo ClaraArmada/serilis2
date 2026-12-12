@@ -40,7 +40,7 @@ import java.util.function.Consumer;
 public final class BenthicGameTests {
     private static final DeferredRegister<Consumer<GameTestHelper>> FUNCTIONS = DeferredRegister.create(Registries.TEST_FUNCTION, Serilis.MODID);
     private static final List<String> TESTS = List.of("detritus_compacts_into_rock", "mats_climb_walls_before_topping",
-            "stromatolite_connections_and_bubbles", "detritus_feeds_spreading");
+            "stromatolite_connections_and_bubbles", "detritus_feeds_spreading", "fossil_stromatolite_heads");
 
     static {
         FUNCTIONS.register("detritus_compacts_into_rock", () -> BenthicGameTests::detritusCompacts);
@@ -48,6 +48,7 @@ public final class BenthicGameTests {
         FUNCTIONS.register("stromatolite_connections_and_bubbles", () -> BenthicGameTests::stromatolites);
         FUNCTIONS.register("detritus_feeds_spreading", () -> BenthicGameTests::detritusFeeds);
         FUNCTIONS.register("crust_grows_when_wet", () -> BenthicGameTests::crustGrowsWhenWet);
+        FUNCTIONS.register("fossil_stromatolite_heads", () -> BenthicGameTests::fossilHeads);
     }
 
     private BenthicGameTests() {
@@ -256,6 +257,45 @@ public final class BenthicGameTests {
                 "two columns join at their feet, not above (no arch): " + joins);
         helper.assertTrue(!g.getValue(StromatoliteBlock.WEST) && !ub.getValue(StromatoliteBlock.EAST), "no join over open water: " + joins);
         helper.assertTrue(da.getValue(StromatoliteBlock.EAST) && db.getValue(StromatoliteBlock.WEST), "domes grown together join: " + joins);
+        helper.succeed();
+    }
+
+    /**
+     * Fossil stromatolite heads (4 December 2026) take the living forms' shapes and joins (a columnar head on a shaft,
+     * feet joined to a neighbour) but are dead: no mat, so no oxygen in a lit pool, and no growth (not randomly
+     * ticking); they don't join living heads.
+     */
+    private static void fossilHeads(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        var fossil = SerilisBlocks.FOSSIL_STROMATOLITE_HEAD.get();
+        StromatoliteBlock living = (StromatoliteBlock) SerilisBlocks.DEPOSITS.get(Deposit.STROMATOLITE).get();
+        for (int x = 0; x < 6; x++) for (int z = 0; z < 6; z++) {
+            helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+            for (int y = 2; y <= 5; y++) helper.setBlock(new BlockPos(x, y, z), x == 0 || z == 0 || x == 5 || z == 5 ? Blocks.STONE : Blocks.WATER);
+        }
+        BlockPos lower = new BlockPos(2, 2, 2), upper = lower.above(), beside = lower.east(), live = lower.south();
+        BlockState columnar = fossil.defaultBlockState().setValue(StromatoliteBlock.FORM, StromatoliteBlock.Form.COLUMNAR).setValue(StromatoliteBlock.WATERLOGGED, true);
+        for (BlockPos p : new BlockPos[]{lower, upper, beside}) {
+            BlockPos at = helper.absolutePos(p);
+            level.setBlock(at, fossil.connected(columnar, level, at), 3);
+        }
+        BlockPos liveAt = helper.absolutePos(live);
+        level.setBlock(liveAt, living.connected(living.defaultBlockState().setValue(StromatoliteBlock.FORM, StromatoliteBlock.Form.COLUMNAR)
+                .setValue(StromatoliteBlock.WATERLOGGED, true), level, liveAt), 3);
+        BlockState l = helper.getBlockState(lower), u = helper.getBlockState(upper), b = helper.getBlockState(beside);
+        BlockState shapedLiving = living.defaultBlockState().setValue(StromatoliteBlock.FORM, StromatoliteBlock.Form.COLUMNAR)
+                .setValue(StromatoliteBlock.DOWN, true);
+        double fossilTop = u.getShape(level, helper.absolutePos(upper)).max(Direction.Axis.Y);
+        double livingTop = shapedLiving.getShape(level, BlockPos.ZERO).max(Direction.Axis.Y);
+        float oxygen = WaterChemistry.blockProduction(level, helper.absolutePos(upper));
+        String report = String.format(Locale.ROOT, "fossil heads: lower %s, upper %s, beside %s; head top %.3f (living %.3f); oxygen %.4f; ticking %s",
+                l, u, b, fossilTop, livingTop, oxygen, u.isRandomlyTicking());
+        log(report);
+        helper.assertTrue(l.getValue(StromatoliteBlock.UP) && l.getValue(StromatoliteBlock.EAST) && !l.getValue(StromatoliteBlock.SOUTH),
+                "the fossil shaft joins up and to its fossil neighbour, not to the living head: " + report);
+        helper.assertTrue(u.getValue(StromatoliteBlock.DOWN) && !u.getValue(StromatoliteBlock.UP) && b.getValue(StromatoliteBlock.WEST), "a head on the shaft: " + report);
+        helper.assertTrue(Math.abs(fossilTop - livingTop) < 1e-9, "the same head shape as a living one: " + report);
+        helper.assertTrue(oxygen == 0 && !u.isRandomlyTicking(), "a fossil makes no oxygen and doesn't grow: " + report);
         helper.succeed();
     }
 

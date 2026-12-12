@@ -471,7 +471,9 @@ public class SLChunkGenerator extends ChunkGenerator {
                 for (int z = 0; z < TerrainSections.SIZE; z++) {
                     for (int y = 0; y < TerrainSections.SIZE; y++) {
                         int material = terrain.materialAt(footprint, x, minY + y, z);
-                        if (material == LIVING_STROMATOLITE) section.setBlockState(x, y, z, stromatolite(terrain, footprint, x, minY + y, z), false);
+                        if (material == LIVING_STROMATOLITE) section.setBlockState(x, y, z, stromatolite(terrain, footprint, x, minY + y, z, material), false);
+                        else if (material == FOSSIL_STROMATOLITE && minY + y > footprint.column(x, z).height())
+                            section.setBlockState(x, y, z, stromatolite(terrain, footprint, x, minY + y, z, material), false);
                         else if (material != TerrainSections.Material.AIR.id()) section.setBlockState(x, y, z, blockFor(material), false);
                     }
                 }
@@ -485,6 +487,12 @@ public class SLChunkGenerator extends ChunkGenerator {
     // ---------------------------------------------------------------- living stromatolites (benthic)
 
     private static final int LIVING_STROMATOLITE = TerrainSections.Material.DEPOSIT.with(Deposit.STROMATOLITE.ordinal());
+    /**
+     * Fossil stromatolite: a full block of cut rock inside the ground (ancient reef beds), a shaped
+     * {@link net.github.claraworlddom.serilis.common.blocks.FossilStromatoliteBlock head} where it stands above it (dead
+     * heads on a saline lake's old shores). Same material either way, so maps and checksums are unchanged.
+     */
+    private static final int FOSSIL_STROMATOLITE = TerrainSections.Material.DEPOSIT.with(Deposit.FOSSIL_STROMATOLITE.ordinal());
 
     /**
      * A living stromatolite shaped as it stands: the reef's growth form (one per region; stemmed for heads reaching the
@@ -494,27 +502,29 @@ public class SLChunkGenerator extends ChunkGenerator {
      * under the water's surface. The terrain's materials are unchanged (a stromatolite is still a stromatolite to
      * every map, heightmap and checksum); only the block state is finer. Old chunks keep their full blocks.
      */
-    private BlockState stromatolite(TerrainSections terrain, TerrainSections.Footprint footprint, int x, int y, int z) {
+    private BlockState stromatolite(TerrainSections terrain, TerrainSections.Footprint footprint, int x, int y, int z, int material) {
         ColumnProfile column = footprint.column(x, z);
-        StromatoliteForm form = headForm(terrain, footprint, x, y, z);
-        BlockState state = SerilisBlocks.DEPOSITS.get(Deposit.STROMATOLITE).get().defaultBlockState()
+        StromatoliteForm form = headForm(terrain, footprint, x, y, z, material);
+        BlockState base = material == LIVING_STROMATOLITE ? SerilisBlocks.DEPOSITS.get(Deposit.STROMATOLITE).get().defaultBlockState()
+                : SerilisBlocks.FOSSIL_STROMATOLITE_HEAD.get().defaultBlockState();
+        BlockState state = base
                 .setValue(StromatoliteBlock.FORM, StromatoliteBlock.Form.of(form))
-                .setValue(StromatoliteBlock.UP, column.material(y + 1) == LIVING_STROMATOLITE)
-                .setValue(StromatoliteBlock.DOWN, column.material(y - 1) == LIVING_STROMATOLITE)
+                .setValue(StromatoliteBlock.UP, headAt(column, y + 1, material))
+                .setValue(StromatoliteBlock.DOWN, headAt(column, y - 1, material))
                 .setValue(StromatoliteBlock.WATERLOGGED, column.hasWater() && y <= column.waterLevel());
         // sideways joins only where both stand on a full floor (merged feet, domes grown together; no lintels)
-        StromatoliteForm.Floor floor = stromatoliteFloor(terrain, footprint, x, y, z);
+        StromatoliteForm.Floor floor = stromatoliteFloor(terrain, footprint, x, y, z, material);
         for (Direction d : Direction.Plane.HORIZONTAL) {
             int nx = x + d.getStepX(), nz = z + d.getStepZ();
-            boolean join = floor == StromatoliteForm.Floor.FULL && livingStromatolite(terrain, footprint, nx, y, nz)
-                    && StromatoliteForm.joins(floor, stromatoliteFloor(terrain, footprint, nx, y, nz));
+            boolean join = floor == StromatoliteForm.Floor.FULL && livingStromatolite(terrain, footprint, nx, y, nz, material)
+                    && StromatoliteForm.joins(floor, stromatoliteFloor(terrain, footprint, nx, y, nz, material));
             state = state.setValue(StromatoliteBlock.side(d), join);
         }
         return state;
     }
 
     /** The form of the living stromatolite at a column of a footprint (local x, z; may lie in the next footprint). */
-    private StromatoliteForm headForm(TerrainSections terrain, TerrainSections.Footprint footprint, int x, int y, int z) {
+    private StromatoliteForm headForm(TerrainSections terrain, TerrainSections.Footprint footprint, int x, int y, int z, int material) {
         int size = TerrainSections.SIZE;
         if (x < 0 || z < 0 || x >= size || z >= size) {
             footprint = terrain.footprint(footprint.sectionX() + Math.floorDiv(x, size), footprint.sectionZ() + Math.floorDiv(z, size));
@@ -527,7 +537,7 @@ public class SLChunkGenerator extends ChunkGenerator {
         if (form == StromatoliteForm.COLUMNAR || form == StromatoliteForm.DOMAL) {
             // heads reaching the surface in warm, arid shallows grow on stems (Hamelin Pool's clubs and mushrooms)
             int top = y;
-            while (top < y + 16 && column.material(top + 1) == LIVING_STROMATOLITE) top++;
+            while (top < y + 16 && headAt(column, top + 1, material)) top++;
             if (column.hasWater() && top >= column.waterLevel()) {
                 double cx = shape.canonicalX(wx);
                 form = StromatoliteForm.forHead(form, true, terrain.climate().temperature(cx, wz, column.waterLevel()), terrain.climate().humidity(cx, wz));
@@ -537,15 +547,22 @@ public class SLChunkGenerator extends ChunkGenerator {
     }
 
     /** What the stromatolite at a column (local x, z; may lie in the next footprint) and height stands on. */
-    private StromatoliteForm.Floor stromatoliteFloor(TerrainSections terrain, TerrainSections.Footprint footprint, int x, int y, int z) {
-        if (livingStromatolite(terrain, footprint, x, y - 1, z)) return StromatoliteForm.floor(headForm(terrain, footprint, x, y - 1, z), false);
+    private StromatoliteForm.Floor stromatoliteFloor(TerrainSections terrain, TerrainSections.Footprint footprint, int x, int y, int z, int material) {
+        if (livingStromatolite(terrain, footprint, x, y - 1, z, material))
+            return StromatoliteForm.floor(headForm(terrain, footprint, x, y - 1, z, material), false);
         int size = TerrainSections.SIZE;
         TerrainSections.Footprint f = x < 0 || z < 0 || x >= size || z >= size
                 ? terrain.footprint(footprint.sectionX() + Math.floorDiv(x, size), footprint.sectionZ() + Math.floorDiv(z, size)) : footprint;
         ColumnProfile column = f.column(Math.floorMod(x, size), Math.floorMod(z, size));
         return StromatoliteForm.floor(null, column.onMap() && TerrainSections.Material.kind(column.material(y - 1)).solid());
     }
-    private static boolean livingStromatolite(TerrainSections terrain, TerrainSections.Footprint footprint, int x, int y, int z) {
+    /** Whether a column holds a stromatolite head of {@code material} at {@code y}: above its ground (caps stand on it). */
+    private static boolean headAt(ColumnProfile column, int y, int material) {
+        return column.material(y) == material && (material == LIVING_STROMATOLITE || y > column.height());
+    }
+
+    /** Whether there's a head of {@code material} (living or fossil) at a column (local; may lie in the next footprint). */
+    private static boolean livingStromatolite(TerrainSections terrain, TerrainSections.Footprint footprint, int x, int y, int z, int material) {
         int size = TerrainSections.SIZE;
         if (x < 0 || z < 0 || x >= size || z >= size) {
             footprint = terrain.footprint(footprint.sectionX() + Math.floorDiv(x, size), footprint.sectionZ() + Math.floorDiv(z, size));
@@ -553,7 +570,7 @@ public class SLChunkGenerator extends ChunkGenerator {
             z = Math.floorMod(z, size);
         }
         ColumnProfile column = footprint.column(x, z);
-        return column.onMap() && column.material(y) == LIVING_STROMATOLITE;
+        return column.onMap() && headAt(column, y, material);
     }
 
     /** Heightmaps vanilla would otherwise re-derive by scanning every column after this step. */

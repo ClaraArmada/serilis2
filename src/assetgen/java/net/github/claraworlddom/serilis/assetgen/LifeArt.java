@@ -134,6 +134,57 @@ final class LifeArt {
         return px;
     }
 
+    /**
+     * The side of a fossil stromatolite (a dead head, or a cut face through a reef bed): the living side's laminae, the
+     * same arch and spacing and still faint, but lithified: the carbonate recrystallised paler and greyer, the organic
+     * films gone to a buff stain, and weathering etching the films a little deeper than the cemented layers (so the
+     * banding reads slightly more on a weathered face) with a few small solution pits. No mat, no trapped green.
+     */
+    static int[] fossilStromatoliteSide() {
+        long seed = 0x5354524CL; // the living side's seed: the same laminae
+        int[] px = new int[256];
+        for (int y = 0; y < 16; y++) {
+            for (int x = 0; x < 16; x++) {
+                double u = (x + 0.5) / 16.0, v = (y + 0.5) / 16.0;
+                double n = TextureGen.fbm(seed, x, y, 2, 2, 1), thick = TextureGen.fbm(seed, x, y, 4, 1, 5);
+                double fine = TextureGen.unit(seed, x, y, 2), pit = TextureGen.unit(seed ^ 0x464F53L, x, y, 3);
+                double c = 2 * u - 1;
+                double arch = 0.08 * (1 - c * c);
+                double phase = (v + arch + 0.05 * (n - 0.5)) * 7;
+                double lam = phase - Math.floor(phase);
+                double film = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * lam), 3) * (0.5 + 0.25 * thick);
+                int pale = VolcanicArt.blend(0xd8d2c2, 0xc8c0ac, n);
+                int col = VolcanicArt.blend(pale, 0xa89c84, film);
+                if (fine > 0.975) col = VolcanicArt.blend(col, 0xe8e4d8, 0.6); // grains
+                if (pit > 0.965) col = VolcanicArt.blend(col, 0x8a8070, 0.55); // solution pits
+                px[y * 16 + x] = col;
+            }
+        }
+        return px;
+    }
+
+    /**
+     * The top of a fossil stromatolite head: no living mat, but the weathered crown of the head, its laminae cut by
+     * erosion into faint concentric rings (as the eroded tops of fossil domes and columns show them), pale and pitted.
+     */
+    static int[] fossilStromatoliteTop() {
+        long seed = 0x464F5354L;
+        int[] px = new int[256];
+        for (int y = 0; y < 16; y++) {
+            for (int x = 0; x < 16; x++) {
+                double n = TextureGen.fbm(seed, x, y, 3, 2, 1), fine = TextureGen.unit(seed, x, y, 2);
+                double r = Math.hypot(x + 0.5 - 8, y + 0.5 - 8) + 1.2 * (n - 0.5);
+                double ring = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * r / 2.3), 3);
+                int pale = VolcanicArt.blend(0xdcd6c6, 0xc6beaa, n);
+                int col = VolcanicArt.blend(pale, 0xaca088, 0.45 * ring);
+                if (fine > 0.96) col = VolcanicArt.blend(col, 0x8a8070, 0.5); // pits
+                else if (fine < 0.02) col = VolcanicArt.blend(col, 0xeeeae0, 0.6);
+                px[y * 16 + x] = col;
+            }
+        }
+        return px;
+    }
+
     private static int alpha(int rgb, int a) {
         return a << 24 | (rgb & 0xFFFFFF);
     }
