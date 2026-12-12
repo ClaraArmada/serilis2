@@ -13,6 +13,14 @@ import static org.junit.jupiter.api.Assertions.*;
 class LodShoreTest {
     /** Water at level 62 has its surface at 62.75; a flush sand cell's top is 63, the channel floor's 62. */
     @Test
+    void isolatedReliefIsBoundedButAPlaneIsUnchanged() {
+        assertEquals(320, LodMesher.filteredHeight(320, 320, 16));
+        assertEquals(108, LodMesher.filteredHeight(320, 100, 16));
+        assertEquals(92, LodMesher.filteredHeight(20, 100, 16));
+        assertTrue(LodTile.BORDER >= 2);
+    }
+
+    @Test
     void flushDryGroundStaysAboveTheWater() {
         double surface = 62 + 1 - 1 / 4.0, average = (62 + 63) / 2.0;
         assertTrue(average < surface, "the plain average drowns the shore");

@@ -10,7 +10,7 @@ public final class LodTile {
     /** Cells along a tile edge. */
     public static final int CELLS = 32;
     /** Cells of border around the tile (sampled, not meshed: side faces, normals and corner heights need them). */
-    public static final int BORDER = 1;
+    public static final int BORDER = 2;
     /** Cells along an edge including the border on both sides. */
     public static final int SIDE = CELLS + 2 * BORDER;
     /** The coarsest level: cells of 512 blocks, tiles of 16384. */

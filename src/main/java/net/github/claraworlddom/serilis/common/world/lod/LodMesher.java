@@ -274,6 +274,11 @@ public final class LodMesher {
     /** Dry ground this far below the water's level, or less, still shows above it at a shore (dry land below sea level). */
     static final int SHORE_BELOW = 2;
 
+    static double filteredHeight(double centre, double wide, int cell) {
+        double residual = centre - wide;
+        return wide + Math.clamp(residual * 0.35, -0.5 * cell, 0.5 * cell);
+    }
+
     static double shore(double average, int level, double dry) {
         double surface = level + 1 - WATER_SURFACE / (double) Y_UNITS;
         if (Math.abs(dry - 0.5) < 1e-6) return Math.max(average, surface + 0.05);
@@ -359,6 +364,7 @@ public final class LodMesher {
             if (shoreLevel != LodColumns.NONE && dry > 0 && lowestDry >= shoreLevel - SHORE_BELOW)
                 height[at] = shore(height[at], shoreLevel, share / n);
             colour[at] = n == 0 ? 0 : (r / n) << 16 | (g / n) << 8 | (b / n);
+            if (cell >= 8 && n == 4 && dry == 4) filterLand(i, j, at, lowestDry);
             light[at] = sky;
             waterLevel[at] = level;
             waterDepth[at] = level == LodColumns.NONE ? 0 : (int) Math.clamp(level + 1 - height[at], 0, 255);
@@ -366,6 +372,27 @@ public final class LodMesher {
         }
 
         /** The water level drawn over the cells around corner (i, j) by the shore ring (wet cells within one), or NONE. */
+        // A two-cell halo gives the same 4x4 stencil on both sides of every tile boundary.
+        // Filter material independently of relief. A single high sample should not turn into
+        // a needle, but a sustained cliff or a planar slope should retain its elevation.
+        private void filterLand(int i, int j, int at, int floor) {
+            double weight = 0, red = 0, green = 0, blue = 0, h = 0;
+            for (int z = -2; z <= 1; z++) for (int x = -2; x <= 1; x++) {
+                int k = LodColumns.cell(i + x, j + z), y = c.groundTop(k);
+                if (y == LodColumns.NONE || hasWater(c, k)) continue;
+                int rgb = colours.applyAsInt(c.topMaterial(k, 0));
+                double a = (x == -1 || x == 0 ? 2 : 1) * (z == -1 || z == 0 ? 2 : 1);
+                red += a * (rgb >> 16 & 255);
+                green += a * (rgb >> 8 & 255);
+                blue += a * (rgb & 255);
+                h += a * (y + 1);
+                weight += a;
+            }
+            colour[at] = (int) (red / weight) << 16 | (int) (green / weight) << 8 | (int) (blue / weight);
+            if (weight == 36 && height[at] - floor > cell * 0.4)
+                height[at] = filteredHeight(height[at], h / weight, cell);
+        }
+
         private int ringLevel(int i, int j) {
             // not on the tile's edge: the tile beside it can't see the same cells, and both must agree on the corner
             if (i == 0 || j == 0 || i == CELLS || j == CELLS) return LodColumns.NONE;
