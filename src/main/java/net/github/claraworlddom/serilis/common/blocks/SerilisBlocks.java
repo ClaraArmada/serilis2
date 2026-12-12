@@ -260,7 +260,7 @@ public class SerilisBlocks {
                 case GOSSAN -> BLOCKS.registerBlock(id, Block::new,
                         p -> p.mapColor(MapColor.TERRACOTTA_ORANGE).requiresCorrectToolForDrops().strength(1.2F, 4.0F).sound(SoundType.TUFF));
                 // living stromatolites take shapes from their growth form and neighbours (StromatoliteBlock)
-                case STROMATOLITE -> BLOCKS.registerBlock(id, StromatoliteBlock::new,
+                case STROMATOLITE, THROMBOLITE -> BLOCKS.registerBlock(id, StromatoliteBlock::new,
                         p -> p.mapColor(MapColor.TERRACOTTA_GREEN).requiresCorrectToolForDrops().strength(1.4F, 6.0F).sound(SoundType.CALCITE));
                 case FOSSIL_STROMATOLITE -> BLOCKS.registerBlock(id, Block::new,
                         p -> p.mapColor(d == Deposit.STROMATOLITE ? MapColor.TERRACOTTA_GREEN : MapColor.SAND).requiresCorrectToolForDrops()

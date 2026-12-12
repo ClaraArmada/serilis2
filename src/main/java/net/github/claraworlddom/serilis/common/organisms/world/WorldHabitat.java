@@ -167,7 +167,8 @@ final class WorldHabitat implements Habitat {
     /** Microbial mats organisms graze: hot springs' algal and ochre mats, and living stromatolites (the shallow seas' matgrounds). */
     private static boolean mat(BlockState state) {
         return state.is(SerilisBlocks.DEPOSITS.get(Deposit.ALGAL_MAT).get()) || state.is(SerilisBlocks.DEPOSITS.get(Deposit.OCHRE_MAT).get())
-                || state.is(SerilisBlocks.DEPOSITS.get(Deposit.STROMATOLITE).get());
+                || state.is(SerilisBlocks.DEPOSITS.get(Deposit.STROMATOLITE).get())
+                || state.is(SerilisBlocks.DEPOSITS.get(Deposit.THROMBOLITE).get());
     }
 
     /** What is left on a mat block now, grown back since it was last grazed. */
@@ -379,7 +380,8 @@ final class WorldHabitat implements Habitat {
         if (state.getBlock() instanceof DetritusBlock) return 0;
         if (state.is(SerilisBlocks.DEPOSITS.get(Deposit.OCHRE_MAT).get())) return 0.4f;
         if (state.is(SerilisBlocks.DEPOSITS.get(Deposit.ALGAL_MAT).get())) return -0.6f;
-        if (state.is(SerilisBlocks.DEPOSITS.get(Deposit.STROMATOLITE).get())) return -0.4f;
+        if (state.is(SerilisBlocks.DEPOSITS.get(Deposit.STROMATOLITE).get())
+                || state.is(SerilisBlocks.DEPOSITS.get(Deposit.THROMBOLITE).get())) return -0.4f;
         Organism o = state.getBlock() instanceof OrganismBlock b ? b.organism()
                 : state.getBlock() instanceof FloatingOrganismBlock f ? f.organism() : null;
         if (o == null) return 0;

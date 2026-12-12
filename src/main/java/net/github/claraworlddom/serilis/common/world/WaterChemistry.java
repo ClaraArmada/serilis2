@@ -500,7 +500,7 @@ public final class WaterChemistry extends SavedData implements WaterSolver.World
     /** A solid block under water (the light is the water's above it). */
     static double bedRate(BlockState state, int sky) {
         var deposits = SerilisBlocks.DEPOSITS;
-        if (state.is(deposits.get(Deposit.STROMATOLITE).get())) return 5 * WaterSolver.lightFactor(sky);
+        if (state.is(deposits.get(Deposit.STROMATOLITE).get()) || state.is(deposits.get(Deposit.THROMBOLITE).get())) return 5 * WaterSolver.lightFactor(sky);
         if (state.is(deposits.get(Deposit.ALGAL_MAT).get())) return 4 * WaterSolver.lightFactor(sky);
         if (state.is(deposits.get(Deposit.POLYMETALLIC_NODULE).get())) return 0.1; // dark oxygen (contested)
         if (state.is(deposits.get(Deposit.OCHRE_MAT).get())) return -1; // iron oxidation uses oxygen
@@ -528,7 +528,7 @@ public final class WaterChemistry extends SavedData implements WaterSolver.World
     /** A lit microbial carbonate builder under water: a living stromatolite, half as much for an algal mat (by light). */
     static double calcifier(BlockState state, int sky) {
         var deposits = SerilisBlocks.DEPOSITS;
-        if (state.is(deposits.get(Deposit.STROMATOLITE).get())) return WaterSolver.lightFactor(sky);
+        if (state.is(deposits.get(Deposit.STROMATOLITE).get()) || state.is(deposits.get(Deposit.THROMBOLITE).get())) return WaterSolver.lightFactor(sky);
         if (state.is(deposits.get(Deposit.ALGAL_MAT).get())) return 0.5 * WaterSolver.lightFactor(sky);
         return 0;
     }

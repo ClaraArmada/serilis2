@@ -69,6 +69,19 @@ final class LifeArt {
         return px;
     }
 
+    static int[] thrombolite(boolean top) {
+        int[] pixels = new int[256];
+        long seed = top ? 0x5448524fL : 0x434c4f54L;
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+            double clump = TextureGen.fbm(seed, x, y, 4, 2, 1);
+            double grain = TextureGen.unit(seed, x, y, 7);
+            int colour = VolcanicArt.blend(0x514b35, 0xd7c9a0, Math.clamp(2.6*clump-0.8, 0, 1));
+            if (top || y < 3) colour = VolcanicArt.blend(colour, 0x465831, 0.2+0.45*grain);
+            pixels[y*16+x] = VolcanicArt.blend(colour, 0xede0c2, grain*0.17);
+        }
+        return pixels;
+    }
+
     /**
      * The side of a living stromatolite: fine laminae arched up over the growth axis (each one a former mat surface),
      * about seven to a block, each a pale carbonate-cemented layer shading into a slightly darker, warmer film of

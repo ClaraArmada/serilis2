@@ -59,6 +59,16 @@ class StromatoliteRangeTest {
     }
 
     @Test
+    void clottedReefsAreNewWorldEdiacaranPatches() {
+        for (Period period : Period.values()) {
+            org.junit.jupiter.api.Assertions.assertFalse(SurfaceGeology.thrombolite(14, period, 0.5));
+            org.junit.jupiter.api.Assertions.assertEquals(period == Period.EARLY_EDIACARAN,
+                    SurfaceGeology.thrombolite(15, period, 0.5));
+            org.junit.jupiter.api.Assertions.assertFalse(SurfaceGeology.thrombolite(16, period, -0.5));
+        }
+    }
+
+    @Test
     void reefsFollowThePeriod() {
         double tonian = headShare(Period.TONIAN), ediacaran = headShare(Period.EARLY_EDIACARAN), cenozoic = headShare(Period.CENOZOIC);
         String shares = String.format("heads per shallow column: Tonian %.4f, Early Ediacaran %.4f, Cenozoic %.4f", tonian, ediacaran, cenozoic);

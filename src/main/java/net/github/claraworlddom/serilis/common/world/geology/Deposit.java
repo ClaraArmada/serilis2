@@ -30,7 +30,9 @@ public enum Deposit {
     /** A fossil (or sub-fossil) stromatolite: the laminated domes, columns and cones of ancient microbial reefs. */
     FOSSIL_STROMATOLITE("Fossil Stromatolite", 0xb8a88c, "biogenic/"),
     /** A polymetallic (manganese) nodule from the abyssal sea floor: manganese, nickel, copper and cobalt. */
-    POLYMETALLIC_NODULE("Polymetallic Nodule", 0x3a302a, "seafloor/");
+    POLYMETALLIC_NODULE("Polymetallic Nodule", 0x3a302a, "seafloor/"),
+    /** Clotted carbonate built by microbial communities. Append to keep existing material IDs stable. */
+    THROMBOLITE("Thrombolite", 0x918761, "biogenic/");
 
     public final String title;
     /** Representative colour, for maps and previews. */

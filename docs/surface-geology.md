@@ -32,6 +32,12 @@ blocks wide: one nodule to each two-by-two patch of floor where the field is den
 Rock-model blocks (the loose-rock shapes) with a manganese-oxide texture, generated waterlogged.
 
 ## Stromatolites
+
+From generator revisions 15 and 16, Early Ediacaran carbonate platforms include patches of **thrombolites**.
+These closely spaced, clotted domes stay submerged and reach at most two blocks above the floor. They share
+living reef habitat and chemistry with stromatolites. Hypersaline lagoons and crater lakes keep laminated heads.
+Older generator revisions keep their previous placement.
+
 - **Living** (`biogenic/stromatolite`), only where grazers can't live:
   - warm (above 21 °C at sea level), arid (climate humidity below 0.36), hypersaline coastal lagoons 1–5 blocks deep,
     in patches along such coasts (Shark Bay);

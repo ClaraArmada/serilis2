@@ -588,15 +588,26 @@ final class SurfaceGeology {
     private void periodReefs(double x, double z, ColumnProfile p, boolean lagoon, boolean crater, int depth) {
         if (depth < MIN_REEF_DEPTH) return;
         double occupancy = lagoon || crater ? 0.8 : platformReef(x, z, p);
+        boolean clotted = !lagoon && !crater && occupancy > 0 && thrombolite(terrain.generationRevision(),
+                terrain.period(), noise.noise(x / 54.0, z / 54.0, 4, SALT + 91));
+        if (clotted) occupancy = 0.82;
         if (occupancy <= 0) return;
-        Head head = head(x, z, crater ? 5.0 : lagoon ? 4.0 : PLATFORM_SPACING, occupancy);
+        Head head = head(x, z, clotted ? 3.5 : crater ? 5.0 : lagoon ? 4.0 : PLATFORM_SPACING, occupancy);
         if (head == null) return;
         int height = p.height(), water = p.waterLevel();
         int top = Math.min(height + (int) Math.round(head.height), water + (head.emergent && depth >= EMERGENT_DEPTH ? 1 : 0));
         if (top <= height) return;
         int[] layers = new int[top - height];
-        java.util.Arrays.fill(layers, Material.DEPOSIT.with(Deposit.STROMATOLITE.ordinal()));
+        if (clotted) {
+            top = Math.min(Math.min(top, height + 2), water);
+            layers = new int[top - height];
+        }
+        java.util.Arrays.fill(layers, Material.DEPOSIT.with((clotted ? Deposit.THROMBOLITE : Deposit.STROMATOLITE).ordinal()));
         p.cap(top, layers);
+    }
+
+    static boolean thrombolite(int revision, Period period, double patch) {
+        return revision >= 15 && period == Period.EARLY_EDIACARAN && patch > -0.05;
     }
 
     /**

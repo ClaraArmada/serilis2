@@ -288,6 +288,7 @@ final class VolcanicArt {
                         else if (fine > 0.92) c = 0xd8a040;
                         yield c;
                     }
+                    case THROMBOLITE -> blend(0xb9ae88, 0x645540, n * 0.5 + 0.5);
                     case STROMATOLITE, FOSSIL_STROMATOLITE -> {
                         // fine wavy laminae arched over the growth axis
                         double arch = Math.pow(Math.abs(u - 0.5) * 2, 2) * 0.35;

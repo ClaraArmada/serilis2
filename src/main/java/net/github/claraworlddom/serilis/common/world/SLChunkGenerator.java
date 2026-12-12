@@ -471,7 +471,7 @@ public class SLChunkGenerator extends ChunkGenerator {
                 for (int z = 0; z < TerrainSections.SIZE; z++) {
                     for (int y = 0; y < TerrainSections.SIZE; y++) {
                         int material = terrain.materialAt(footprint, x, minY + y, z);
-                        if (material == LIVING_STROMATOLITE) section.setBlockState(x, y, z, stromatolite(terrain, footprint, x, minY + y, z, material), false);
+                        if (material == LIVING_STROMATOLITE || material == THROMBOLITE) section.setBlockState(x, y, z, stromatolite(terrain, footprint, x, minY + y, z, material), false);
                         else if (material == FOSSIL_STROMATOLITE && minY + y > footprint.column(x, z).height())
                             section.setBlockState(x, y, z, stromatolite(terrain, footprint, x, minY + y, z, material), false);
                         else if (material != TerrainSections.Material.AIR.id()) section.setBlockState(x, y, z, blockFor(material), false);
@@ -486,6 +486,7 @@ public class SLChunkGenerator extends ChunkGenerator {
 
     // ---------------------------------------------------------------- living stromatolites (benthic)
 
+    private static final int THROMBOLITE = TerrainSections.Material.DEPOSIT.with(Deposit.THROMBOLITE.ordinal());
     private static final int LIVING_STROMATOLITE = TerrainSections.Material.DEPOSIT.with(Deposit.STROMATOLITE.ordinal());
     /**
      * Fossil stromatolite: a full block of cut rock inside the ground (ancient reef beds), a shaped
@@ -505,10 +506,11 @@ public class SLChunkGenerator extends ChunkGenerator {
     private BlockState stromatolite(TerrainSections terrain, TerrainSections.Footprint footprint, int x, int y, int z, int material) {
         ColumnProfile column = footprint.column(x, z);
         StromatoliteForm form = headForm(terrain, footprint, x, y, z, material);
-        BlockState base = material == LIVING_STROMATOLITE ? SerilisBlocks.DEPOSITS.get(Deposit.STROMATOLITE).get().defaultBlockState()
+        BlockState base = material == THROMBOLITE ? SerilisBlocks.DEPOSITS.get(Deposit.THROMBOLITE).get().defaultBlockState()
+                : material == LIVING_STROMATOLITE ? SerilisBlocks.DEPOSITS.get(Deposit.STROMATOLITE).get().defaultBlockState()
                 : SerilisBlocks.FOSSIL_STROMATOLITE_HEAD.get().defaultBlockState();
         BlockState state = base
-                .setValue(StromatoliteBlock.FORM, StromatoliteBlock.Form.of(form))
+                .setValue(StromatoliteBlock.FORM, material == THROMBOLITE ? StromatoliteBlock.Form.DOMAL : StromatoliteBlock.Form.of(form))
                 .setValue(StromatoliteBlock.UP, headAt(column, y + 1, material))
                 .setValue(StromatoliteBlock.DOWN, headAt(column, y - 1, material))
                 .setValue(StromatoliteBlock.WATERLOGGED, column.hasWater() && y <= column.waterLevel());
@@ -558,7 +560,7 @@ public class SLChunkGenerator extends ChunkGenerator {
     }
     /** Whether a column holds a stromatolite head of {@code material} at {@code y}: above its ground (caps stand on it). */
     private static boolean headAt(ColumnProfile column, int y, int material) {
-        return column.material(y) == material && (material == LIVING_STROMATOLITE || y > column.height());
+        return column.material(y) == material && (material != FOSSIL_STROMATOLITE || y > column.height());
     }
 
     /** Whether there's a head of {@code material} (living or fossil) at a column (local; may lie in the next footprint). */

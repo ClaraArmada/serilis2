@@ -403,7 +403,7 @@ public final class AssetGen {
                 writeImage(texturePath(sprite), TextureGen.rockItem(template, VolcanicArt.deposit(d)));
                 model("item/" + block, "{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"" + ref(sprite) + "\"}}");
                 write("assets/" + MOD + "/items/" + block + ".json", itemDefinition("item/" + block));
-            } else if (d == Deposit.STROMATOLITE) {
+            } else if (d == Deposit.STROMATOLITE || d == Deposit.THROMBOLITE) {
                 stromatolite(block, true);
             } else {
                 model("block/" + block, cubeAll(block));
@@ -492,8 +492,9 @@ public final class AssetGen {
     private void stromatolite(String block, boolean living) throws IOException {
         // a fossil head: the same forms and joins, lithified, its top weathered bare (no mat anywhere)
         String side = "block/" + block + "_side", top = "block/" + block + "_top";
-        texture(side, living ? LifeArt.stromatoliteSide() : LifeArt.fossilStromatoliteSide());
-        texture(top, living ? LifeArt.stromatoliteTop() : LifeArt.fossilStromatoliteTop());
+        boolean clotted = block.endsWith("/thrombolite");
+        texture(side, clotted ? LifeArt.thrombolite(false) : living ? LifeArt.stromatoliteSide() : LifeArt.fossilStromatoliteSide());
+        texture(top, clotted ? LifeArt.thrombolite(true) : living ? LifeArt.stromatoliteTop() : LifeArt.fossilStromatoliteTop());
         model("block/" + block, "{\"parent\":\"minecraft:block/cube_bottom_top\",\"textures\":{\"top\":\"" + ref(top) + "\",\"side\":\""
                 + ref(side) + "\",\"bottom\":\"" + ref(side) + "\"}}");
         StringBuilder parts = new StringBuilder("{\"multipart\":[{\"when\":{\"form\":\"massive\"},\"apply\":{\"model\":\"" + ref("block/" + block) + "\"}}");

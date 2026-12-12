@@ -232,7 +232,8 @@ public final class TerrainLodSampler {
     }
 
     static boolean stromatolite(int material) {
-        return material == LIVING_STROMATOLITE || material == FOSSIL_STROMATOLITE;
+        return material == LIVING_STROMATOLITE || material == FOSSIL_STROMATOLITE
+                || material == Material.DEPOSIT.with(net.github.claraworlddom.serilis.common.world.geology.Deposit.THROMBOLITE.ordinal());
     }
 
     /** Water removes a skylight level per block; a deep bed must not glow with surface daylight. */

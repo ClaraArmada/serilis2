@@ -240,8 +240,8 @@ public final class TectonicTerrain {
     public WorldScales scales() { return scales; }
     public int generationRevision() { return generationRevision; }
 
-    /** Newest generator revision: 13 is the normal Terran world, 14 the deeper preset (see {@link #deepBasement}). */
-    public static final int LATEST_REVISION = 14;
+    /** Newest generator revision: 15 is the normal Terran world, 16 the deeper preset (see {@link #deepBasement}). */
+    public static final int LATEST_REVISION = 16;
     private final boolean barren;
     private final Period period;
 
@@ -254,7 +254,7 @@ public final class TectonicTerrain {
     /** Even revisions from 2 (the deeper preset) add folded lower-basement domains below the normal Terran floor. */
     public boolean deepBasement() {
         return generationRevision == 2 || generationRevision == 4 || generationRevision == 6 || generationRevision == 8 || generationRevision == 10
-                || generationRevision == 12 || generationRevision == 14;
+                || generationRevision == 12 || generationRevision == 14 || generationRevision == 16;
     }
 
     /**
