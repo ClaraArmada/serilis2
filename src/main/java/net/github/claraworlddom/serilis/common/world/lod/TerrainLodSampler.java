@@ -72,7 +72,7 @@ public final class TerrainLodSampler {
                 TerrainSections.Footprint footprint = footprints.computeIfAbsent(((long) sx << 32) | (sz & 0xFFFFFFFFL),
                         k -> terrain.footprint(sx, sz));
                 ColumnProfile profile = footprint.column(bx - sx * TerrainSections.SIZE, bz - sz * TerrainSections.SIZE);
-                apply(c, LodColumns.cell(x, z), profile, profile.height(), profile.waterLevel());
+                apply(c, LodColumns.cell(x, z), profile, profile.height(), profile.waterLevel(), false);
             }
         }
     }
@@ -103,16 +103,78 @@ public final class TerrainLodSampler {
                     int[] own = ex == bx && ez == bz ? column : tectonic.lodColumnAt(ex, ez);
                     donor = donors[di] = terrain.profile(ex, ez, own[0], own[1], cell);
                 }
-                apply(c, at, donor, column[0], column[1]);
+                apply(c, at, donor, column[0], column[1], true);
             }
         }
+        if (shoreSampling) shores(c, originX, originZ, cell, cancelled);
+    }
+
+    /** Off only to measure what shore sampling costs (tests and benchmarks). */
+    static boolean shoreSampling = true;
+
+    /** Sub-cell points sampled in a shore cell (a square of SHORE_POINTS by SHORE_POINTS, the centre one known). */
+    private static final int SHORE_POINTS = 3;
+
+    /**
+     * Where a sampled cell's wetness differs from a neighbour's (a coast), how much of it is dry land, from a few
+     * points inside it (4 December 2026): smooth meshes then put the coastline where it runs inside the cells, rather
+     * than along cell edges and diagonals. Only shore cells pay (a few percent of a coastal tile's cells; heights are
+     * {@link TectonicTerrain#lodColumnAt}, about 50 us each).
+     */
+    private void shores(LodColumns c, int originX, int originZ, int cell, BooleanSupplier cancelled) {
+        TectonicTerrain tectonic = terrain.terrain();
+        int lo = -LodTile.BORDER, hi = LodTile.CELLS + LodTile.BORDER - 1;
+        for (int z = lo; z <= hi; z++) {
+            if (cancelled.getAsBoolean()) throw new CancellationException();
+            for (int x = lo; x <= hi; x++) {
+                int at = LodColumns.cell(x, z);
+                if (c.groundTop(at) == LodColumns.NONE) continue;
+                // a neighbour beyond the tile's border is looked up, so every tile agrees on which cells are shores
+                boolean wet = wet(c, at), shore = false;
+                int[][] sides = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+                for (int[] d : sides) {
+                    int nx = x + d[0], nz = z + d[1];
+                    boolean other = nx < lo || nx > hi || nz < lo || nz > hi
+                            ? wetAt(originX + (nx + 0.5) * cell, originZ + (nz + 0.5) * cell) : wet(c, LodColumns.cell(nx, nz));
+                    if (other != wet) {
+                        shore = true;
+                        break;
+                    }
+                }
+                if (!shore) continue;
+                int dry = 0, n = 0;
+                for (int j = 0; j < SHORE_POINTS; j++) for (int i = 0; i < SHORE_POINTS; i++) {
+                    n++;
+                    if (i == SHORE_POINTS / 2 && j == SHORE_POINTS / 2) {
+                        if (!wet) dry++;
+                        continue;
+                    }
+                    double px = originX + (x + (i + 0.5) / SHORE_POINTS) * cell, pz = originZ + (z + (j + 0.5) / SHORE_POINTS) * cell;
+                    if (!wetAt(px, pz)) dry++;
+                }
+                c.setDryShare(at, dry / (double) n);
+            }
+        }
+    }
+
+    /** Whether the terrain has water over the ground at a point (distant-terrain heights). */
+    private boolean wetAt(double x, double z) {
+        TectonicTerrain tectonic = terrain.terrain();
+        double cx = tectonic.shape().canonicalX((int) Math.floor(x));
+        if (!tectonic.shape().contains((int) Math.floor(cx), (int) Math.floor(z))) return false;
+        int[] col = tectonic.lodColumnAt(cx, z);
+        return col[1] != TectonicTerrain.NO_WATER && col[1] > col[0];
+    }
+
+    private static boolean wet(LodColumns c, int at) {
+        return c.waterTop(at) != LodColumns.NONE && c.waterTop(at) > c.groundTop(at);
     }
 
     /**
      * One cell from a column profile, at {@code height} with water up to {@code waterLevel} (the cell's own, which may
      * differ from the profile's when the profile is a neighbour's).
      */
-    private void apply(LodColumns c, int at, ColumnProfile profile, int height, int waterLevel) {
+    private void apply(LodColumns c, int at, ColumnProfile profile, int height, int waterLevel, boolean sampled) {
         c.clear(at);
         if (!profile.onMap()) return;
         int shift = height - profile.height();
@@ -123,6 +185,13 @@ public final class TerrainLodSampler {
             int m = profile.material(y);
             Material kind = Material.kind(m);
             if (kind.solid() && kind != Material.LOOSE_ROCK && kind != Material.BOULDER) {
+                // sampled levels: a stromatolite head is a few blocks wide, and a donor column landing on one raised
+                // a whole cell (16-64 blocks) out of the water; there it gives a submerged floor its colour only
+                // (and none to a dry neighbour sharing the donor)
+                if (sampled && stromatolite(m)) {
+                    if (waterLevel != TectonicTerrain.NO_WATER && waterLevel > height) topMaterial = m;
+                    break;
+                }
                 top = y;
                 topMaterial = m;
                 break;
@@ -137,7 +206,9 @@ public final class TerrainLodSampler {
                 if (o.form == Organism.Form.CARPET) topMaterial = cover;
             }
         }
-        boolean frozen = profile.hasWater() && waterLevel > height && Material.kind(profile.material(profile.waterLevel())).solid();
+        // (ice or firn at the water's surface; not the head of a stromatolite reaching it, which made reefs read as
+        // ice-flat plates of stromatolite at a distance, 4 December 2026)
+        boolean frozen = profile.hasWater() && waterLevel > height && frozenSurface(profile.material(profile.waterLevel()));
         if (frozen) {
             // a frozen lake or sea: the ice is the ground seen from above
             int ice = profile.material(profile.waterLevel());
@@ -148,6 +219,20 @@ public final class TerrainLodSampler {
         c.addSpan(at, top + shift, LodColumns.DEEP, palette.applyAsInt(topMaterial), palette.applyAsInt(sideMaterial),
                 submergedLight(top + shift, waterLevel));
         if (waterLevel != TectonicTerrain.NO_WATER && waterLevel > height) c.setWater(at, waterLevel, water);
+    }
+
+    private static final int LIVING_STROMATOLITE = Material.DEPOSIT.with(
+            net.github.claraworlddom.serilis.common.world.geology.Deposit.STROMATOLITE.ordinal());
+    private static final int FOSSIL_STROMATOLITE = Material.DEPOSIT.with(
+            net.github.claraworlddom.serilis.common.world.geology.Deposit.FOSSIL_STROMATOLITE.ordinal());
+
+    static boolean frozenSurface(int material) {
+        Material kind = Material.kind(material);
+        return kind == Material.ICE || kind == Material.PACKED_ICE || kind == Material.FIRN || kind == Material.SNOW;
+    }
+
+    static boolean stromatolite(int material) {
+        return material == LIVING_STROMATOLITE || material == FOSSIL_STROMATOLITE;
     }
 
     /** Water removes a skylight level per block; a deep bed must not glow with surface daylight. */

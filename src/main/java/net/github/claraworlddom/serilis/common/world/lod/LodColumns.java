@@ -25,10 +25,17 @@ public final class LodColumns {
     final byte[] light = new byte[top.length];
     final int[] waterTop = new int[count.length];
     final int[] waterMaterial = new int[count.length];
+    /**
+     * Per cell, the share of it that is dry land (0-254), or {@link #UNKNOWN_SHARE}: sampled at sub-cell points along
+     * shores (4 December 2026), so smooth meshes can put the coastline inside cells where it really runs.
+     */
+    final byte[] dryShare = new byte[count.length];
+    static final int UNKNOWN_SHARE = 255;
 
     public LodColumns(int level) {
         this.level = level;
         Arrays.fill(waterTop, NONE);
+        Arrays.fill(dryShare, (byte) UNKNOWN_SHARE);
     }
 
     public int cellSize() {
@@ -43,6 +50,19 @@ public final class LodColumns {
     public void clear(int cell) {
         count[cell] = 0;
         waterTop[cell] = NONE;
+        dryShare[cell] = (byte) UNKNOWN_SHARE;
+    }
+
+    /** Records the share (0..1) of the cell that is dry land, sampled finer than the cell. */
+    public void setDryShare(int cell, double share) {
+        dryShare[cell] = (byte) Math.round(Math.clamp(share, 0, 1) * 254);
+    }
+
+    /** The share of the cell that is dry land: sampled if known, else 1 for a dry cell and 0 for a wet one. */
+    public double dryShare(int cell) {
+        int s = dryShare[cell] & 0xFF;
+        if (s != UNKNOWN_SHARE) return s / 254.0;
+        return waterTop[cell] != NONE && waterTop[cell] > groundTop(cell) ? 0 : 1;
     }
 
     /** Adds a span below those already in the cell ({@code bottom..top} inclusive, block y). Ignored past the limit. */

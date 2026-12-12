@@ -9,6 +9,11 @@ Offline harnesses and scripts used while developing. They expect a built project
   tiles a camera would see (seed 777's terran world) and draws them with a software rasteriser; prints tile counts,
   build times and quads per level. `camY` negative = that many blocks above the ground. `JOPTS=-Dexpand=true`
   emulates the shader's pinhole expansion. Example: `bash tools/lodrender.sh lod.png 8000 2000 -60 0 -4 6000`.
+- `lodpanels.sh out.png "camX camZ camY yaw pitch distance blockMax minLevel" "label|JOPTS[|classDir]" ...` — the
+  same renders as labelled panels stacked in one image (labels use `_` for spaces); a class directory first on the
+  classpath (an older LoD core compiled from a past commit) makes "before" panels. `lodrender.sh` and this take
+  `-Dseed= -Dwidth= -Drevision= -Dperiod=` for other worlds; water opacity is per pixel, as in game (`-DquadWater=true`
+  for the old per-quad opacity).
 - `section.sh outdir` — renders vertical cross-sections through province contacts and faults (`SectionHarness`).
 - `montage.py dir out.png` — puts every png in a folder side by side. `cmp.py dir a b ...` — counts sky-coloured
   pixels (holes) in renders and puts crops side by side.

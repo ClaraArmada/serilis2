@@ -26,6 +26,10 @@ import java.util.regex.Pattern;
 public class LodRenderHarness {
     static Map<String, Integer> blockColours = new HashMap<>();
     static final boolean EXPAND = Boolean.getBoolean("expand");
+    /** Water opacity per pixel from the bed behind it, as the game's shader (-DquadWater=true: the old per-quad alpha). */
+    static final boolean PIXEL_WATER = !Boolean.getBoolean("quadWater");
+    /** A label drawn in the image's top left corner (-Dlabel=...). */
+    static final String LABEL = System.getProperty("label") == null ? null : System.getProperty("label").replace('"'"'_'"'"', '"'"' '"'"');
 
     public static void main(String[] a) throws Exception {
         Matcher m = Pattern.compile("\"serilis:([a-z_/]+)\": \"#([0-9A-F]{6})\"").matcher(Files.readString(Path.of(a[0])));
@@ -36,8 +40,11 @@ public class LodRenderHarness {
         int blockMax = a.length > 8 ? Integer.parseInt(a[8]) : 2;
         int minLevel = a.length > 9 ? Integer.parseInt(a[9]) : 0;
 
-        WorldShape shape = new WorldShape(WorldShape.Projection.EQUIRECTANGULAR, 32768, 2.0);
-        TectonicTerrain terrain = new TectonicTerrain(6349830439679693665L, 63, shape, 4.0, 1);
+        // -Dseed= -Dwidth= -Drevision= -Dperiod= for other worlds (default: seed 777's terran world)
+        WorldShape shape = new WorldShape(WorldShape.Projection.EQUIRECTANGULAR, Integer.getInteger("width", 32768), 2.0);
+        TectonicTerrain terrain = System.getProperty("revision") == null ? new TectonicTerrain(Long.getLong("seed", 6349830439679693665L), 63, shape, 4.0, 1)
+                : new TectonicTerrain(Long.getLong("seed", 6349830439679693665L), 63, shape, 4.0, 1, 1, Integer.getInteger("revision"),
+                net.github.claraworlddom.serilis.common.world.tectonic.Period.byName(System.getProperty("period", "cenozoic")));
         TerrainSections sections = new TerrainSections(terrain, new ClimateModel(terrain, 63), 63);
         long t0 = System.nanoTime();
         terrain.heightAt(0, 0);
@@ -92,6 +99,16 @@ public class LodRenderHarness {
                 r.draw(pass == 0 ? e.getValue().opaque : e.getValue().water, ox, oz, cell, pass == 1, 0);
             }
         }
+        if (LABEL != null) {
+            java.awt.Graphics2D g = r.image.createGraphics();
+            g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setFont(new java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 20));
+            g.setColor(new java.awt.Color(0, 0, 0, 150));
+            g.fillRect(0, 0, g.getFontMetrics().stringWidth(LABEL) + 16, 30);
+            g.setColor(java.awt.Color.WHITE);
+            g.drawString(LABEL, 8, 22);
+            g.dispose();
+        }
         ImageIO.write(r.image, "png", new File(a[1]));
         System.out.println("camera at y " + (int) camY);
     }
@@ -108,6 +125,7 @@ public class LodRenderHarness {
             case GRAVEL -> blockColours.getOrDefault(RockType.byIndex(v).id() + "/" + RockType.byIndex(v).id() + "_gravel", 0x808080);
             case SOIL -> blockColours.getOrDefault("soil/" + SoilType.values()[v].id(), 0x6B5030);
             case SAND -> blockColours.getOrDefault("soil/" + SandType.values()[v].id(), 0xD8C890);
+            case DEPOSIT -> blockColours.getOrDefault(net.github.claraworlddom.serilis.common.world.geology.Deposit.values()[v].path(), 0x8F8A6A);
             default -> 0xFF00FF;
         };
     }
@@ -225,6 +243,12 @@ public class LodRenderHarness {
                     g = (int) (g + (((SKY >> 8) & 255) - g) * fog);
                     bl = (int) (bl + ((SKY & 255) - bl) * fog);
                     if (blend) {
+                        // as the game's shader: opacity from the water this pixel's ray crosses (bed depth minus the
+                        // surface's), not from a merged quad's corners (which drew tile-shaped rectangles)
+                        if (PIXEL_WATER) {
+                            double segment = depth[i] == Float.MAX_VALUE ? 64 : Math.max(0, depth[i] - z);
+                            alpha = 0.55 + 0.4 * (1 - Math.exp(-segment / 12.0));
+                        }
                         int old = image.getRGB(px, py);
                         r = (int) (r * alpha + ((old >> 16) & 255) * (1 - alpha));
                         g = (int) (g * alpha + ((old >> 8) & 255) * (1 - alpha));

@@ -28,8 +28,9 @@ public final class SerilisClientConfig {
 
     public static final ModConfigSpec.IntValue LOD_BLOCK_DETAIL = BUILDER
             .comment("How many detail levels are drawn as blocks before switching to smooth polygons (0-4): each level",
-                    "doubles the block size. Higher looks more like the real world further out but costs more memory.")
-            .defineInRange("lod.blockDetail", 2, 0, 4);
+                    "doubles the block size. Higher looks more like the real world further out but costs more memory;",
+                    "from 2 on, 4-block cells read as squares at a distance (default 1 since 4 December 2026).")
+            .defineInRange("lod.blockDetail", 1, 0, 4);
 
     public static final ModConfigSpec.IntValue LOD_TEXTURE_DISTANCE = BUILDER
             .comment("Up to how far (chunks) distant terrain is textured; beyond it, it's drawn in each block's colour.")

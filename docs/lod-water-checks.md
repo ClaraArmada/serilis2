@@ -129,3 +129,50 @@ Extra absorption requires an optical model shared with native water before it ca
 This is still a simplified surface renderer: refraction, reflection, waves, biome-dependent water colour, fine
 underwater vegetation, full submerged cave geometry and topology-aware mesh stitching are separate work. Deep-water
 absorption must not be used as proof that the underlying coarse/fine bed meshes have identical topology.
+
+## Shores, stromatolites and sampled cells (4 December 2026)
+On the play-tested Early Ediacaran coast (sand flats flush with the sea, laced with shallow channels and pools, and
+stromatolite reefs) distant terrain first drew the flats as water and the reefs as flat green plates, and only showed
+sand and heads once their chunks had been seen. Three causes, all in the procedural tiles:
+- **Shores drowned, and square coastlines** (`LodMesher.shore`, `TerrainLodSampler.shores`). A smooth corner
+  averaged its cells' tops: a flat at 62 (top 63) beside a channel floor at 61 (top 62) gave 62.5, under the water
+  drawn at 62.75 over the shore ring, so every flat cell touching water went under. A corner where dry ground meets
+  water now takes its height from how much of the land around it is dry: half a block above the water's surface for
+  each half of dry land over half, below it for less (ground already higher, or lower on the wet side, keeps its
+  height). The sampler measures that share inside shore cells (a cell whose wetness differs from a neighbour's,
+  neighbours past the tile's border looked up so every tile agrees): eight more points of distant-terrain height in a
+  three-by-three pattern. The coastline, where the smooth ground crosses the water's plane, lies where half the land
+  around is dry: inside the cells and following the sampled shore, not along cell edges and diagonals. Corners of dry
+  cells under the shore ring's water (low dry land beside the sea) are raised the same way, except on a tile's edge,
+  where the tile beside it couldn't agree; that removed the ring's square edges. (Removing the shore ring instead
+  kept the sand but made square, cell-edged coastlines.)
+- **Heads as ice** (`TerrainLodSampler.frozenSurface`). A column whose material at the water's level was solid was
+  taken for a frozen lake and drawn as a flat plate of that material: a stromatolite head reaching the surface became
+  a cell-wide stromatolite "ice" plate. Only ice, packed ice, firn and snow count now.
+- **Heads lifting whole cells** (sampled levels, cells over 2 blocks). One donor profile serves two by two cells; a
+  donor on a head raised the cells out of the water. A head now gives a submerged cell its colour only (at the floor's
+  height), and a dry neighbour sharing the donor keeps its own ground. Exact levels (cells of 1-2 blocks) still draw
+  heads as blocks.
+
+`lod.blockDetail` now defaults to 1 (cells up to 2 blocks drawn as blocks; 4-block boxes read as squares at a
+distance). Existing client configs keep their value; set Block detail to 1 (or 0) in the LoD options to match.
+
+Offline renders: `tools/lodpanels.sh` draws labelled panels of one view, each with its own settings and,
+optionally, an older LoD core compiled from a past commit first on the classpath (`tools/lodrender.sh` also takes
+`JOPTS="-Dseed= -Dwidth= -Drevision= -Dperiod="`). The render harness now takes water's opacity per pixel from the
+water its ray crosses, as the game's shader does: its old per-quad opacity drew tile-shaped rectangles on distant
+water that the game doesn't have (`build/reports/strat-2026-12-04/water_quad_vs_pixel.png`, labelled). Camera 60
+blocks up at -372007, 538650 looking north, levels 3 and up, three labelled panels (base LoD on the revision 12 world;
+this branch, same world; this branch, revision 14 world): `build/reports/strat-2026-12-04/lod_oblique_before_after.png`;
+top-down from 400 up over the coast at -372300, 538500: `build/reports/strat-2026-12-04/lod_topdown_before_after.png`.
+
+Cost: shore cells are 10% of the cells of coastal level-3 tiles and 7% of level-4 ones, each eight more height
+samples. Filling the same six coastal tiles with and without shore sampling on this (shared, busy) machine: level 3
+568 against 591 ms a tile, level 4 1,134 against 1,001 ms, means of two runs each, differences within the run-to-run
+noise (up to 2x). Meshing is unchanged (a few comparisons per corner). Quads at the oblique view: 174,449 before,
+171,354 after (revision 12 world), 169,401 (revision 14, fewer heads).
+
+Not done: a faint step in water tint can remain where tiles of two levels meet over a sea floor whose sampled
+depths differ; seen chunks drew microbial crusts and moss (thin carpets) that procedural tiles left out, so on crusted
+Ediacaran land they showed as squares of a darker tone (found and fixed on `ws/perf` in `TerrainLodSampler`, not
+repeated here: merge both); the colour of reef heads in sampled cells shows as small cell-sized smudges.

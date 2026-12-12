@@ -261,6 +261,26 @@ public final class LodMesher {
 
     // ---------------------------------------------------------------- smooth
 
+    /**
+     * A corner where dry ground at or above the water's level meets water (4 December 2026). Averaging the cells'
+     * tops put it under the water's surface (a sand flat flush with the sea and the floor of a channel beside it:
+     * (62 + 63) / 2 against a surface at 62.75), so the water drawn over the shore ring drowned whole flats at a
+     * distance. Now the corner's height follows how much of the land around it is dry ({@code dry}, 0..1: the four
+     * cells' shares, sampled inside shore cells by the sampler): half a block above the surface for each half of
+     * dry land over half, below it for less. The coastline, where the smooth ground crosses the water's plane, then
+     * lies where half the land around is dry, inside the cells and following the sampled shore rather than cell
+     * edges and diagonals. Ground already higher (or lower, on the wet side) keeps its height.
+     */
+    /** Dry ground this far below the water's level, or less, still shows above it at a shore (dry land below sea level). */
+    static final int SHORE_BELOW = 2;
+
+    static double shore(double average, int level, double dry) {
+        double surface = level + 1 - WATER_SURFACE / (double) Y_UNITS;
+        if (Math.abs(dry - 0.5) < 1e-6) return Math.max(average, surface + 0.05);
+        double target = surface + (dry - 0.5);
+        return dry > 0.5 ? Math.max(average, target) : Math.min(average, target);
+    }
+
     /** Corner values for a smooth mesh, and the quadtree that merges them. */
     private final class Smooth {
         private static final int N = CELLS + 1; // corners per edge
@@ -310,12 +330,18 @@ public final class LodMesher {
 
         private void corner(int i, int j) {
             double sum = 0;
-            int n = 0, r = 0, g = 0, b = 0, sky = 0, level = LodColumns.NONE;
+            int n = 0, r = 0, g = 0, b = 0, sky = 0, level = LodColumns.NONE, lowestDry = Integer.MAX_VALUE, dry = 0;
+            double share = 0;
             for (int dz = -1; dz <= 0; dz++) {
                 for (int dx = -1; dx <= 0; dx++) {
                     int k = LodColumns.cell(i + dx, j + dz), top = c.groundTop(k);
                     if (top == LodColumns.NONE) continue;
                     sum += top + 1;
+                    share += c.dryShare(k);
+                    if (!hasWater(c, k)) {
+                        dry++;
+                        lowestDry = Math.min(lowestDry, top);
+                    }
                     int rgb = colours.applyAsInt(c.topMaterial(k, 0));
                     r += (rgb >> 16) & 255;
                     g += (rgb >> 8) & 255;
@@ -327,11 +353,31 @@ public final class LodMesher {
             }
             int at = j * N + i;
             height[at] = n == 0 ? 0 : sum / n;
+            // the water this corner's ground meets: its own cells' or, for a corner of a dry cell the shore ring's
+            // water covers, the ring's (else the ring's square edge shows where low ground stays under its plane)
+            int shoreLevel = level != LodColumns.NONE || dry == 0 ? level : ringLevel(i, j);
+            if (shoreLevel != LodColumns.NONE && dry > 0 && lowestDry >= shoreLevel - SHORE_BELOW)
+                height[at] = shore(height[at], shoreLevel, share / n);
             colour[at] = n == 0 ? 0 : (r / n) << 16 | (g / n) << 8 | (b / n);
             light[at] = sky;
             waterLevel[at] = level;
             waterDepth[at] = level == LodColumns.NONE ? 0 : (int) Math.clamp(level + 1 - height[at], 0, 255);
             shade[at] = shade(slope(i, j, true), slope(i, j, false));
+        }
+
+        /** The water level drawn over the cells around corner (i, j) by the shore ring (wet cells within one), or NONE. */
+        private int ringLevel(int i, int j) {
+            // not on the tile's edge: the tile beside it can't see the same cells, and both must agree on the corner
+            if (i == 0 || j == 0 || i == CELLS || j == CELLS) return LodColumns.NONE;
+            int lo = -LodTile.BORDER, hi = CELLS - 1 + LodTile.BORDER, level = LodColumns.NONE;
+            for (int z = j - 2; z <= j + 1; z++) {
+                for (int x = i - 2; x <= i + 1; x++) {
+                    if (x < lo || x > hi || z < lo || z > hi) continue;
+                    int k = LodColumns.cell(x, z);
+                    if (hasWater(c, k)) level = Math.max(level, c.waterTop(k));
+                }
+            }
+            return level;
         }
 
         /** Ground slope at a corner, from the surrounding cells' tops (x or z). */
